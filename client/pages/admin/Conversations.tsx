@@ -1193,7 +1193,7 @@ export default function AdminConversations() {
                             </p>
                           </details>
                         ) : m.recording_url ? (
-                          <CallTranscriptStatus messageId={m.id} status={m.transcript_status} />
+                          <CallTranscriptStatus messageId={m.id} status={m.transcript_status} error={m.transcript_error} />
                         ) : null}
                       </div>
                     ) : (
@@ -1603,20 +1603,23 @@ function Busyish({
  * Transcript state under a recorded call: pending (Intelligence is working),
  * failed / unavailable, or never requested — with a Transcribe / Retry action.
  */
-function CallTranscriptStatus({ messageId, status }: { messageId: number; status: string | null }) {
+/** Failures where trying again can't help (the recording itself has nothing to transcribe). */
+const TRANSCRIPT_FINAL_ERRORS = new Set(["no_speech"]);
+
+function CallTranscriptStatus({ messageId, status, error }: { messageId: number; status: string | null; error?: string | null }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Pending can still be checked (missed webhook) or started (no job yet).
-  const canRetry = status !== "ready";
+  const [reqError, setReqError] = useState<string | null>(null);
+  // Pending can still be checked (missed webhook) or started (no job yet); "no speech" is final.
+  const canRetry = status !== "ready" && !(status === "failed" && error && TRANSCRIPT_FINAL_ERRORS.has(error));
+  const label =
+    status === "failed" && error
+      ? t(`conversations.transcriptError.${error}`, { defaultValue: t("conversations.transcriptState.failed") })
+      : t(`conversations.transcriptState.${status || "none"}`, { defaultValue: t("conversations.transcriptState.none") });
   return (
-    <div className="gw-conv-transcript-status">
-      <span className="text-xs text-muted-foreground">
-        {t(`conversations.transcriptState.${status || "none"}`, {
-          defaultValue: t("conversations.transcriptState.none"),
-        })}
-      </span>
+    <div className="gw-conv-transcript-status" role="status">
+      <span className="text-xs text-muted-foreground">{label}</span>
       {canRetry ? (
         <button
           type="button"
@@ -1624,9 +1627,9 @@ function CallTranscriptStatus({ messageId, status }: { messageId: number; status
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            setError(null);
+            setReqError(null);
             const r = await dispatch(retryCallTranscript({ messageId }));
-            if (retryCallTranscript.rejected.match(r)) setError(r.payload || "errors.server");
+            if (retryCallTranscript.rejected.match(r)) setReqError(r.payload || "errors.server");
             setBusy(false);
           }}
         >
@@ -1641,7 +1644,7 @@ function CallTranscriptStatus({ messageId, status }: { messageId: number; status
               )}
         </button>
       ) : null}
-      <ErrorNote error={error} />
+      <ErrorNote error={reqError} />
     </div>
   );
 }

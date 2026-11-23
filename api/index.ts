@@ -23114,7 +23114,7 @@ async function twilioVoiceJson<T>(
 export function twilioTranscriptionErrorCode(
   httpStatus: number,
   body: unknown,
-): "twilio_ai_addendum" | "twilio_stt_failed" | null {
+): "twilio_ai_addendum" | "twilio_mono_recording" | "twilio_stt_failed" | null {
   if (!(httpStatus >= 400)) return null;
   const o =
     body && typeof body === "object" ? (body as Record<string, unknown>) : {};
@@ -23123,6 +23123,10 @@ export function twilioTranscriptionErrorCode(
     (Number(o.code) === 46009 || /addendum/i.test(String(o.message || "")))
   ) {
     return "twilio_ai_addendum";
+  }
+  // Voice v3 only transcribes dual-channel call recordings; voicemails are mono (17533).
+  if (Number(o.code) === 17533 || /mono channel/i.test(String(o.detail || o.message || ""))) {
+    return "twilio_mono_recording";
   }
   return "twilio_stt_failed";
 }
@@ -23326,6 +23330,166 @@ async function fetchTwilioTranscriptionJob(
   return { state: "pending", sourceId: p.sourceId };
 }
 
+// ── Voicemail transcripts: Twilio Voice Intelligence (mono recordings) ──
+// Voice v3 transcribes only dual-channel call recordings. Voicemails (one channel) go to Voice
+// Intelligence instead: one service per language (EN + ES; "multi" isn't enabled on the account),
+// both run, and the version with the higher confidence wins. The services are found by unique name
+// (created through the API on first use) and call POST /api/voice/voicemail-transcript when done;
+// staff "Check" on the message also finishes it if that webhook is missed.
+
+const VOICEMAIL_INTEL_SERVICES: Record<"en" | "es", { unique: string; language: string; friendly: string }> = {
+  en: { unique: "groundwork_voicemail", language: "en-US", friendly: "Groundwork voicemail transcripts" },
+  es: { unique: "groundwork_voicemail_es", language: "es-US", friendly: "Groundwork voicemail transcripts (ES)" },
+};
+let cachedVoicemailIntelSids: Record<"en" | "es", string> | null = null;
+
+async function twilioIntelForm<T>(method: "GET" | "POST" | "DELETE", url: string, form?: Record<string, string>): Promise<{ status: number; data: T }> {
+  const auth = twilioVoiceAuthHeader();
+  if (!auth) throw Object.assign(new Error("twilio_auth_missing"), { code: "twilio_auth_missing" });
+  const res = await twilioVoiceHttp(url, {
+    method,
+    headers: { Authorization: auth, ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
+    body: form ? new URLSearchParams(form).toString() : undefined,
+    signal: AbortSignal.timeout(25_000),
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { message: text.slice(0, 200) };
+  }
+  return { status: res.status, data: data as T };
+}
+
+async function ensureVoicemailIntelServices(): Promise<Record<"en" | "es", string>> {
+  if (cachedVoicemailIntelSids) return cachedVoicemailIntelSids;
+  const webhook = `${groundworkApiBaseUrl()}/api/voice/voicemail-transcript`;
+  const list = await twilioIntelForm<{ services?: Array<{ sid?: string; unique_name?: string; webhook_url?: string }> }>(
+    "GET",
+    "https://intelligence.twilio.com/v2/Services?PageSize=50",
+  );
+  if (list.status >= 400) throw Object.assign(new Error("twilio_intel_failed"), { code: "twilio_intel_failed" });
+  const out = {} as Record<"en" | "es", string>;
+  for (const lang of ["en", "es"] as const) {
+    const def = VOICEMAIL_INTEL_SERVICES[lang];
+    const found = (list.data?.services || []).find((x) => x.unique_name === def.unique && x.sid);
+    if (found?.sid) {
+      if (found.webhook_url !== webhook)
+        await twilioIntelForm("POST", `https://intelligence.twilio.com/v2/Services/${found.sid}`, { WebhookUrl: webhook, WebhookHttpMethod: "POST" });
+      out[lang] = found.sid;
+      continue;
+    }
+    const created = await twilioIntelForm<{ sid?: string }>("POST", "https://intelligence.twilio.com/v2/Services", {
+      UniqueName: def.unique,
+      FriendlyName: def.friendly,
+      LanguageCode: def.language,
+      AutoTranscribe: "false",
+      DataLogging: "false",
+      WebhookUrl: webhook,
+      WebhookHttpMethod: "POST",
+    });
+    if (created.status >= 400 || !created.data?.sid) throw Object.assign(new Error("twilio_intel_failed"), { code: "twilio_intel_failed" });
+    out[lang] = created.data.sid;
+  }
+  return (cachedVoicemailIntelSids = out);
+}
+
+/** Start EN + ES transcripts for a mono recording. Never throws; the outcome is stored on the message. */
+async function requestVoicemailTranscription(recordingSid: string, messageId: number): Promise<"pending" | "unavailable" | "failed"> {
+  try {
+    const services = await ensureVoicemailIntelServices();
+    const sids: Record<string, string> = {};
+    for (const lang of ["en", "es"] as const) {
+      const r = await twilioIntelForm<{ sid?: string }>("POST", "https://intelligence.twilio.com/v2/Transcripts", {
+        ServiceSid: services[lang],
+        CustomerKey: `msg-${messageId}`,
+        Channel: JSON.stringify({ media_properties: { source_sid: recordingSid }, participants: [{ channel_participant: 1, role: "Customer" }] }),
+      });
+      if (r.status < 400 && r.data?.sid) sids[lang] = String(r.data.sid);
+    }
+    if (!Object.keys(sids).length) throw Object.assign(new Error("twilio_intel_failed"), { code: "twilio_intel_failed" });
+    await mergeConversationMessageMetadata(messageId, {
+      transcript_status: "pending",
+      transcript_provider: "twilio_intel",
+      transcript_intel_sids: sids,
+      transcript_job_id: null,
+      transcript_error: null,
+    });
+    return "pending";
+  } catch (err: any) {
+    const code = String(err?.code || "twilio_intel_failed");
+    console.warn("[voice:voicemail-transcript] create failed", recordingSid, code, err?.message ?? "");
+    const status = code === "twilio_auth_missing" ? "unavailable" : "failed";
+    await mergeConversationMessageMetadata(messageId, { transcript_status: status, transcript_error: code });
+    return status;
+  }
+}
+
+/** Sentences → text + weighted confidence (longer sentences count more). Pure. */
+export function intelTranscriptScore(sentences: Array<{ transcript?: unknown; confidence?: unknown }>): { text: string; confidence: number } {
+  let weight = 0;
+  let sum = 0;
+  const parts: string[] = [];
+  for (const x of sentences) {
+    const t = String(x.transcript || "").trim();
+    if (!t) continue;
+    parts.push(t);
+    const c = Number(x.confidence);
+    if (Number.isFinite(c)) {
+      sum += c * t.length;
+      weight += t.length;
+    }
+  }
+  return { text: parts.join(" "), confidence: weight ? sum / weight : 0 };
+}
+
+/**
+ * Finish a voicemail transcript once Twilio is done with both languages: keep the more confident one.
+ * Returns the message's status afterwards. Safe to call again (webhook + staff "Check").
+ */
+async function finishVoicemailTranscription(messageId: number): Promise<"pending" | "ready" | "failed"> {
+  const [[m]] = (await pool.query<RowDataPacket[]>(
+    `SELECT id, conversation_id, metadata_json, body FROM conversation_messages WHERE id = ? AND channel = 'call' LIMIT 1`,
+    [messageId],
+  )) as unknown as [RowDataPacket[]];
+  if (!m) return "failed";
+  const meta = parseMessageMetadataJson(m.metadata_json);
+  if (meta.transcript_status === "ready") return "ready";
+  const sids = (meta.transcript_intel_sids || {}) as Record<string, string>;
+  const results: Array<{ lang: string; text: string; confidence: number }> = [];
+  let failed = 0;
+  for (const [lang, sid] of Object.entries(sids)) {
+    if (!/^GT[0-9a-f]{32}$/i.test(String(sid))) continue;
+    const got = await twilioIntelForm<{ status?: string }>("GET", `https://intelligence.twilio.com/v2/Transcripts/${sid}`);
+    const st = String(got.data?.status || "");
+    if (got.status >= 400 || st === "failed" || st === "canceled") {
+      failed++;
+      continue;
+    }
+    if (st !== "completed") return "pending";
+    const sen = await twilioIntelForm<{ sentences?: Array<{ transcript?: string; confidence?: string }> }>(
+      "GET",
+      `https://intelligence.twilio.com/v2/Transcripts/${sid}/Sentences?PageSize=500`,
+    );
+    results.push({ lang, ...intelTranscriptScore(sen.data?.sentences || []) });
+  }
+  const best = results.filter((r) => r.text).sort((a, b) => b.confidence - a.confidence)[0];
+  await applyCallTranscriptResult({
+    messageId,
+    conversationId: Number(m.conversation_id || 0),
+    metaRaw: m.metadata_json,
+    bodyRaw: m.body != null ? String(m.body) : null,
+    completed: Boolean(best),
+    transcript: best?.text || "",
+    recordingSid: null,
+    extraMeta: best
+      ? { transcript_error: null, transcript_language: best.lang }
+      : { transcript_error: results.length ? "no_speech" : failed ? "twilio_intel_failed" : "no_speech" },
+  });
+  return best ? "ready" : "failed";
+}
+
 /**
  * Transcribe a finished call recording (answered calls + voicemail, any length,
  * English/Spanish auto) — result arrives on POST /api/voice/call-transcript.
@@ -23350,6 +23514,12 @@ async function requestTwilioRecordingTranscription(
     });
     return "unavailable";
   }
+  // Voicemails are mono recordings: Voice v3 can't transcribe them, Voice Intelligence can.
+  const [[vm]] = (await pool.query<RowDataPacket[]>(
+    `SELECT JSON_EXTRACT(metadata_json, '$.is_voicemail') AS vm FROM conversation_messages WHERE id = ? LIMIT 1`,
+    [messageId],
+  )) as unknown as [RowDataPacket[]];
+  if (vm?.vm != null && String(vm.vm) === "true") return requestVoicemailTranscription(sid, messageId);
   try {
     const configId = await ensureTwilioTranscriptionConfigId();
     const created = await twilioVoiceJson<Record<string, any>>(
@@ -23381,6 +23551,7 @@ async function requestTwilioRecordingTranscription(
     return "pending";
   } catch (err: any) {
     const code = String(err?.code || "twilio_stt_failed");
+    if (code === "twilio_mono_recording") return requestVoicemailTranscription(sid, messageId);
     console.warn(
       "[voice:transcript] create failed",
       sid,
@@ -26160,6 +26331,11 @@ function registerConversationsRoutes(app: Express) {
         throw new HttpError(409, "errors.noRecording");
       if (meta.transcript_status === "ready")
         throw new HttpError(409, "errors.transcriptReady");
+      // Voicemail (Voice Intelligence): still running → check it; otherwise start again below.
+      if (meta.transcript_provider === "twilio_intel" && meta.transcript_status === "pending" && !notifySandbox()) {
+        const st = await finishVoicemailTranscription(id);
+        if (st !== "failed") return res.json({ ok: true, transcript_status: st });
+      }
       // A job already exists → still processing: wait. Finished but the callback
       // was missed (text only ships in the callback): fall through and re-request.
       const jobId = String(meta.transcript_job_id || "");
@@ -26190,7 +26366,10 @@ function registerConversationsRoutes(app: Express) {
       );
       if (status === "unavailable")
         throw new HttpError(503, "errors.transcriptionNotConfigured");
-      res.json({ ok: true, transcript_status: status });
+      const [[after]] = (await pool.query<RowDataPacket[]>(`SELECT metadata_json FROM conversation_messages WHERE id = ?`, [id])) as unknown as [RowDataPacket[]];
+      const afterMeta = parseMessageMetadataJson(after?.metadata_json);
+      // The real reason, so the thread can say why instead of failing silently.
+      res.json({ ok: true, transcript_status: status, transcript_error: afterMeta.transcript_error ?? null });
     }),
   );
 
@@ -27201,6 +27380,28 @@ function registerConversationsRoutes(app: Express) {
    * from Twilio with our credentials and require it to belong to this message's
    * recording, so a forged call can't write anything.
    */
+  // Voice Intelligence calls this when a voicemail transcript is done. It isn't signed like form webhooks,
+  // so we only take the transcript SID and read everything back from Twilio with our credentials.
+  app.post("/api/voice/voicemail-transcript", async (req, res) => {
+    try {
+      const b = req.body || {};
+      const sid = String(b.transcript_sid || b.TranscriptSid || "");
+      if (!/^GT[0-9a-f]{32}$/i.test(sid)) return res.status(200).json({ ok: true });
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT id FROM conversation_messages WHERE channel = 'call'
+           AND JSON_EXTRACT(metadata_json, '$.transcript_provider') = 'twilio_intel'
+           AND (JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.transcript_intel_sids.en')) = ? OR JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.transcript_intel_sids.es')) = ?)
+         ORDER BY id DESC LIMIT 1`,
+        [sid, sid],
+      );
+      if (rows[0]) await finishVoicemailTranscription(Number(rows[0].id));
+      return res.status(200).json({ ok: true });
+    } catch (err) {
+      console.error("[voice:voicemail-transcript]", err);
+      return res.status(200).json({ ok: true });
+    }
+  });
+
   app.post("/api/voice/call-transcript", async (req, res) => {
     try {
       // The transcript text ships only in this callback (Twilio's job GET never

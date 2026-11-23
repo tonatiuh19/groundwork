@@ -268,6 +268,8 @@ export interface ConversationMessage {
   /** Twilio transcription text when ready (from metadata_json.transcript). */
   transcript?: string | null;
   transcript_status?: string | null;
+  /** Why a transcript failed (e.g. no_speech, twilio_mono_recording). */
+  transcript_error?: string | null;
   created_at: string;
 }
 

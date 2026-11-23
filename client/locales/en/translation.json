@@ -2016,7 +2016,14 @@
     "keypadSeqPh": "Extension, e.g. 123#",
     "keypadSend": "Send",
     "moreActions": "More actions",
-    "composerExtras": "Templates, quick replies and fields"
+    "composerExtras": "Templates, quick replies and fields",
+    "transcriptError": {
+      "no_speech": "No speech in this recording.",
+      "twilio_mono_recording": "This recording couldn't be transcribed. Try again.",
+      "twilio_intel_failed": "Twilio couldn't transcribe this voicemail. Try again.",
+      "twilio_stt_failed": "Twilio couldn't transcribe this call. Try again.",
+      "twilio_ai_addendum": "Transcription isn't enabled on the Twilio account."
+    }
   },
   "contacts": {
     "lead": "Address book for people who are not clients yet. Convert them into the pipeline when ready.",

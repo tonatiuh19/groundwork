@@ -6034,6 +6034,13 @@ paths:
       responses:
         "204": { description: No content }
         "403": { description: Invalid Twilio signature }
+  /api/voice/voicemail-transcript:
+    post:
+      summary: Voice Intelligence webhook (voicemail transcript done)
+      tags: [voice]
+      description: "Twilio Voice Intelligence calls this with { transcript_sid } when a voicemail transcript finishes. Not signed: only the SID is used and everything is read back from Twilio with our credentials. Matches the message by its stored transcript SIDs; always 200."
+      responses:
+        "200": { description: "{ ok }" }
   /api/voice/call-transcript:
     post:
       summary: Twilio Voice v3 transcription callback
@@ -6052,11 +6059,11 @@ paths:
     post:
       summary: Start / retry a transcript for a recorded call
       tags: [conversations]
-      description: Requires Conversations access. If a job exists and is pending, re-reads it (recovers a missed webhook); otherwise submits the recording_sid to Twilio Voice v3 Transcriptions.
+      description: "Requires Conversations access. If a job exists and is pending, re-reads it (recovers a missed webhook); otherwise submits the recording. Calls (dual channel) go to Twilio Voice v3 Transcriptions; voicemails and any mono recording (Twilio 17533) go to Voice Intelligence in English and Spanish, keeping the more confident one. transcript_error says why it failed (no_speech, twilio_intel_failed, twilio_stt_failed, twilio_ai_addendum)."
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
-        "200": { description: "{ ok, transcript_status: pending|ready|failed }" }
+        "200": { description: "{ ok, transcript_status: pending|ready|failed, transcript_error? }" }
         "404": { description: errors.notFound }
         "409": { description: "errors.noRecording | errors.transcriptReady" }
         "503": { description: errors.transcriptionNotConfigured }

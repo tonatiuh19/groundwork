@@ -179,6 +179,10 @@ Staff notify events are **routed by area** (Settings → Team notifications → 
 - Tests: set `process.env.GW_LEGAL_TEST_PREFIX = prefix` and insert your own legal versions with `notes` starting with that prefix. Under Vitest only that suite sees legal versions; the real site never sees test ones.
 - Recorded calls must keep the spoken notice (`sayRecordingNotice` inbound, `<Number url=/api/voice/recording-notice>` outbound): California all-party consent. Free-period-ending reminder runs in the daily billing cron (`runTrialEndingReminders`; pass a fixture email prefix in tests).
 
+### Call and voicemail transcripts
+
+- Calls (dual channel) → Twilio Voice v3 Transcriptions (`requestTwilioRecordingTranscription`, webhook `/api/voice/call-transcript`). Voicemails and any mono recording (Twilio 17533, `twilio_mono_recording`) → Twilio Voice Intelligence (`requestVoicemailTranscription`): services `groundwork_voicemail` (en-US) + `groundwork_voicemail_es` (es-US), found by unique name, both run and the higher weighted confidence wins (`intelTranscriptScore`); webhook `/api/voice/voicemail-transcript` and staff Check call `finishVoicemailTranscription`. Failures keep the reason in `metadata_json.transcript_error`, shown in the thread; `no_speech` hides Retry. Tests never call Twilio (sandbox returns pending first).
+
 ### Mail + Outlook calendar (Microsoft 365)
 
 - Graph app-only auth in the Encore tenant (`OFFICE365_TENANT_ID` / `CLIENT_ID` / `CLIENT_SECRET`, same app registration as real-state). Only `MAIL_ALLOWED_DOMAINS` mailboxes can be connected; keep the Exchange application access policy limited to Groundwork mailboxes.

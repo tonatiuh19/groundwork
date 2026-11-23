@@ -152,6 +152,7 @@ function mapMessage(m: Record<string, unknown>): ConversationMessage {
       meta?.transcript_status != null
         ? String(meta.transcript_status)
         : null,
+    transcript_error: meta?.transcript_error != null ? String(meta.transcript_error) : null,
     created_at: String(m.created_at || ""),
   };
 }
@@ -346,13 +347,13 @@ export const linkUnknownConversation = createApiThunk<
 
 /** Retry / start a transcript for a recorded call (Twilio Conversational Intelligence). */
 export const retryCallTranscript = createApiThunk<
-  { messageId: number; transcript_status: string },
+  { messageId: number; transcript_status: string; transcript_error: string | null },
   { messageId: number }
 >("conversations/retryTranscript", A, async ({ messageId }) => {
-  const { data } = await api.post<{ ok: boolean; transcript_status: string }>(
+  const { data } = await api.post<{ ok: boolean; transcript_status: string; transcript_error?: string | null }>(
     `/admin/conversations/messages/${messageId}/transcribe`,
   );
-  return { messageId, transcript_status: data.transcript_status };
+  return { messageId, transcript_status: data.transcript_status, transcript_error: data.transcript_error ?? null };
 });
 
 export const createProspectFromUnknown = createApiThunk<
@@ -593,7 +594,10 @@ const conversationsSlice = createSlice({
       })
       .addCase(retryCallTranscript.fulfilled, (state, action) => {
         const msg = state.timeline?.messages.find((x) => x.id === action.payload.messageId);
-        if (msg) msg.transcript_status = action.payload.transcript_status;
+        if (msg) {
+          msg.transcript_status = action.payload.transcript_status;
+          msg.transcript_error = action.payload.transcript_error;
+        }
       })
       .addCase(fetchConversationTimeline.pending, (state) => {
         state.timelineLoading = true;

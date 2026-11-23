@@ -2016,7 +2016,14 @@
     "keypadSeqPh": "Extensión, p. ej. 123#",
     "keypadSend": "Enviar",
     "moreActions": "Más acciones",
-    "composerExtras": "Plantillas, respuestas rápidas y campos"
+    "composerExtras": "Plantillas, respuestas rápidas y campos",
+    "transcriptError": {
+      "no_speech": "No hay voz en esta grabación.",
+      "twilio_mono_recording": "No se pudo transcribir esta grabación. Intente de nuevo.",
+      "twilio_intel_failed": "Twilio no pudo transcribir este buzón de voz. Intente de nuevo.",
+      "twilio_stt_failed": "Twilio no pudo transcribir esta llamada. Intente de nuevo.",
+      "twilio_ai_addendum": "La transcripción no está activada en la cuenta de Twilio."
+    }
   },
   "contacts": {
     "lead": "Agenda de personas que aún no son clientes. Conviértelas al pipeline cuando estén listas.",
