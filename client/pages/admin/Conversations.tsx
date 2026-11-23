@@ -90,6 +90,10 @@ import {
 } from "@/store/slices/voiceSlice";
 import { cn } from "@/lib/cn";
 import { logger } from "@/utils/logger";
+import { ChatBubble, chatGroupPositions, type ChatSide } from "@/components/chat/ChatBubble";
+
+/** Thread direction → bubble side. */
+const CHAT_SIDE: Record<string, ChatSide> = { outbound: "out", inbound: "in", internal: "note", system: "system" };
 
 const VIEWS: ConversationsView[] = [
   "all",
@@ -216,6 +220,11 @@ export default function AdminConversations() {
   const [linkClient, setLinkClient] = useState<AdminClient | null>(null);
   const [unknownBusy, setUnknownBusy] = useState(false);
   const threadEndRef = useRef<HTMLDivElement>(null);
+  // iMessage-style runs: consecutive messages on the same side within 5 minutes share a group.
+  const msgGroupPos = useMemo(
+    () => chatGroupPositions(timeline?.messages || [], (x) => CHAT_SIDE[x.direction] ?? "in", (x) => x.created_at),
+    [timeline?.messages],
+  );
   const dialInputRef = useRef<HTMLInputElement>(null);
   const lastRealtimeSeqRef = useRef(0);
   const activeThreadRef = useRef({ kind: activeKind, id: activeId });
@@ -1134,11 +1143,27 @@ export default function AdminConversations() {
                 </div>
               )}
 
-              <div className="gw-conv-messages">
-                {(timeline?.messages || []).map((m) => (
-                  <div
+              <div className="gw-conv-messages gw-chat-log">
+                {(timeline?.messages || []).map((m, i) => (
+                  <ChatBubble
                     key={m.id}
-                    className={`gw-conv-bubble gw-conv-bubble--${m.direction}`}
+                    side={CHAT_SIDE[m.direction] ?? "in"}
+                    pos={msgGroupPos[i]}
+                    className={m.channel === "email" ? "is-email" : m.channel === "call" ? "is-call" : undefined}
+                    meta={
+                      <>
+                        <time>
+                          {formatConversationListTime(m.created_at, {
+                            lang: timeLang,
+                          })}
+                        </time>
+                        <ConversationMessageStatus
+                          direction={m.direction}
+                          providerStatus={m.provider_status}
+                          errorMessage={m.error_message}
+                        />
+                      </>
+                    }
                   >
                     {m.channel === "call" ? (
                       <div className="space-y-1">
@@ -1205,19 +1230,7 @@ export default function AdminConversations() {
                         )}
                       </>
                     )}
-                    <div className="gw-conv-bubble__meta">
-                      <time>
-                        {formatConversationListTime(m.created_at, {
-                          lang: timeLang,
-                        })}
-                      </time>
-                      <ConversationMessageStatus
-                        direction={m.direction}
-                        providerStatus={m.provider_status}
-                        errorMessage={m.error_message}
-                      />
-                    </div>
-                  </div>
+                  </ChatBubble>
                 ))}
                 <div ref={threadEndRef} />
               </div>

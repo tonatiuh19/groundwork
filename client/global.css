@@ -6845,55 +6845,6 @@ a.pf-stat:hover {
   max-height: 12rem;
   overflow-y: auto;
 }
-.gw-conv-bubble {
-  max-width: min(92%, 28rem);
-  padding: 0.55rem 0.7rem;
-  border: 1px solid #e8dfc8;
-  background: #fff;
-  font-size: 0.88rem;
-  line-height: 1.4;
-}
-.gw-conv-bubble p {
-  margin: 0.15rem 0 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.gw-conv-bubble__meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: #7a8490;
-}
-.gw-conv-bubble--outbound,
-.gw-conv-bubble--internal {
-  align-self: flex-end;
-  background: rgb(217 164 65 / 0.12);
-  border-color: rgb(217 164 65 / 0.4);
-}
-.gw-conv-bubble--system {
-  align-self: center;
-  max-width: 90%;
-  text-align: center;
-  background: transparent;
-  border-style: dashed;
-  color: #5c6570;
-  font-size: 0.8rem;
-}
-.gw-conv-bubble__status {
-  display: block;
-  margin-top: 0.25rem;
-  font-size: 0.65rem;
-  color: #7a8490;
-  text-transform: uppercase;
-}
-.gw-conv-bubble__err {
-  display: block;
-  margin-top: 0.25rem;
-  font-size: 0.72rem;
-  color: #9b2c2c;
-}
 .gw-conv-composer {
   border-top: 1px solid #e8dfc8;
   padding: 0.65rem 0.8rem 0.8rem;
@@ -7493,15 +7444,6 @@ a.pf-stat:hover {
   color: #8a6a1f;
   background: rgba(184, 149, 74, 0.1);
 }
-.gw-msg-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  font-size: 0.65rem;
-  color: #7a8490;
-}
-.gw-msg-status--ok { color: #2f6b4f; }
-.gw-msg-status--failed { color: #9b2c2c; }
 .gw-media-lightbox {
   position: relative;
   max-width: min(92vw, 48rem);
@@ -10641,79 +10583,6 @@ a.gw-lead-touch:hover .gw-lead-touch-when {
   color: var(--slate);
   font-size: 0.88rem;
   text-align: center;
-}
-.gw-bubble {
-  position: relative;
-  max-width: 88%;
-  padding: 0.6rem 0.75rem;
-  border-radius: 14px;
-  line-height: 1.5;
-  font-size: 0.92rem;
-  overflow-wrap: anywhere;
-}
-.gw-bubble p {
-  margin: 0;
-  white-space: pre-wrap;
-}
-.gw-bubble.is-me {
-  justify-self: end;
-  background: var(--ink);
-  color: #fff;
-  border-bottom-right-radius: 4px;
-}
-.gw-bubble.is-bot {
-  justify-self: start;
-  background: #fff;
-  border: 1px solid #eadfca;
-  border-bottom-left-radius: 4px;
-}
-.gw-bubble__who {
-  display: none;
-}
-.gw-bubble.is-bot .gw-bubble__who {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--gold);
-  color: var(--ink);
-  margin-bottom: 0.3rem;
-}
-.gw-bubble__handoff,
-.gw-bubble__meta {
-  display: block;
-  margin-top: 0.3rem;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--clay);
-}
-.gw-bubble.is-me .gw-bubble__meta {
-  color: #ffffffb3;
-}
-.gw-bubble.is-typing {
-  display: inline-flex;
-  gap: 4px;
-}
-.gw-bubble.is-typing span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--gold);
-  animation: gw-typing 1s infinite ease-in-out;
-}
-.gw-bubble.is-typing span:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.gw-bubble.is-typing span:nth-child(3) {
-  animation-delay: 0.3s;
-}
-@keyframes gw-typing {
-  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
-  40% { opacity: 1; transform: translateY(-3px); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .gw-bubble.is-typing span { animation: none; }
 }
 .gw-assistant__compose {
   display: flex;
@@ -15373,9 +15242,6 @@ a.gw-appt-item__meta {
   font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.02em;
-}
-.gw-conv-bubble--inbound .gw-conv-auto {
-  background: #eef2f7;
 }
 .gw-conv-email-body {
   white-space: pre-wrap;
@@ -21938,4 +21804,247 @@ button.sc-metric:hover {
   border: 1px solid rgba(14, 42, 74, 0.08);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* ── Chat bubbles (shared: Conversations, affiliate Help chat, staff view of it) ──
+   iMessage-style in Groundwork colors: navy for us, warm cream for them, gold tint for internal notes.
+   Runs from the same side tighten their inner corners; the last one gets the tail. */
+.gw-chat-log {
+  --chat-gap: 0.7rem;
+  --chat-surface: #fbf8f1;
+  gap: var(--chat-gap);
+}
+/* A solid surface so the bubble tails blend in. */
+.gw-conv-messages.gw-chat-log {
+  background: var(--chat-surface);
+  padding-inline: 1rem;
+}
+.gw-assistant__log.gw-chat-log {
+  --chat-surface: var(--paper);
+  padding-inline: 0.9rem;
+}
+.gw-chat-bubble {
+  --bubble-bg: #fff;
+  --bubble-fg: var(--ink);
+  --bubble-meta: #7a6f5c;
+  --r: 18px;
+  --r-tight: 6px;
+  position: relative;
+  max-width: min(82%, 30rem);
+  min-width: 0;
+  padding: 0.5rem 0.8rem 0.4rem;
+  border-radius: var(--r);
+  background: var(--bubble-bg);
+  color: var(--bubble-fg);
+  font-size: 0.9rem;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+  box-shadow: 0 0 0 1px rgba(217, 199, 160, 0.45), 0 1px 3px rgba(14, 42, 74, 0.07);
+  align-self: flex-start;
+  justify-self: start;
+}
+.gw-chat-bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.gw-chat-bubble__body {
+  min-width: 0;
+}
+.gw-chat-bubble__meta {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.15rem;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--bubble-meta);
+  font-variant-numeric: tabular-nums;
+}
+/* Us: navy with a soft depth gradient. */
+.gw-chat-bubble--out {
+  --bubble-bg: var(--ink);
+  --bubble-fg: #fff;
+  --bubble-meta: rgba(255, 255, 255, 0.68);
+  background: linear-gradient(160deg, #1d4a78 0%, var(--ink) 70%);
+  align-self: flex-end;
+  justify-self: end;
+  box-shadow: 0 2px 6px rgba(14, 42, 74, 0.18);
+}
+/* Internal notes: gold tint, clearly not sent to anyone. */
+.gw-chat-bubble--note {
+  --bubble-bg: #fbf0d6;
+  --bubble-meta: #8a6a1f;
+  align-self: flex-end;
+  justify-self: end;
+  border: 1px dashed rgba(217, 164, 65, 0.7);
+  box-shadow: none;
+}
+.gw-chat-bubble--system {
+  align-self: center;
+  justify-self: center;
+  max-width: 90%;
+  background: transparent;
+  border: 1px dashed #d9cdb4;
+  box-shadow: none;
+  text-align: center;
+  color: #5c6570;
+  font-size: 0.78rem;
+}
+/* Grouping: inner corners tighten toward the side the bubble sits on. */
+.gw-chat-bubble.is-first,
+.gw-chat-bubble.is-middle,
+.gw-chat-bubble.is-last {
+  margin-top: 0;
+}
+.gw-chat-bubble.is-middle,
+.gw-chat-bubble.is-last {
+  margin-top: calc(3px - var(--chat-gap, 0.7rem));
+}
+.gw-chat-bubble--in.is-first { border-bottom-left-radius: var(--r-tight); }
+.gw-chat-bubble--in.is-middle { border-top-left-radius: var(--r-tight); border-bottom-left-radius: var(--r-tight); }
+.gw-chat-bubble--in.is-last { border-top-left-radius: var(--r-tight); }
+.gw-chat-bubble--out.is-first,
+.gw-chat-bubble--note.is-first { border-bottom-right-radius: var(--r-tight); }
+.gw-chat-bubble--out.is-middle,
+.gw-chat-bubble--note.is-middle { border-top-right-radius: var(--r-tight); border-bottom-right-radius: var(--r-tight); }
+.gw-chat-bubble--out.is-last,
+.gw-chat-bubble--note.is-last { border-top-right-radius: var(--r-tight); }
+/* Tail on the last bubble of a run (single counts). */
+.gw-chat-bubble--in.is-last::before,
+.gw-chat-bubble--in.is-single::before,
+.gw-chat-bubble--out.is-last::before,
+.gw-chat-bubble--out.is-single::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  background: var(--bubble-bg);
+}
+.gw-chat-bubble--in.is-last::before,
+.gw-chat-bubble--in.is-single::before {
+  left: -7px;
+  border-bottom-right-radius: 16px 14px;
+}
+.gw-chat-bubble--out.is-last::before,
+.gw-chat-bubble--out.is-single::before {
+  right: -7px;
+  border-bottom-left-radius: 16px 14px;
+}
+.gw-chat-bubble--in.is-last::after,
+.gw-chat-bubble--in.is-single::after,
+.gw-chat-bubble--out.is-last::after,
+.gw-chat-bubble--out.is-single::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 12px;
+  height: 20px;
+  background: var(--chat-surface, #fbf8f1);
+}
+.gw-chat-bubble--in.is-last::after,
+.gw-chat-bubble--in.is-single::after {
+  left: -12px;
+  border-bottom-right-radius: 12px;
+}
+.gw-chat-bubble--out.is-last::after,
+.gw-chat-bubble--out.is-single::after {
+  right: -12px;
+  border-bottom-left-radius: 12px;
+}
+.gw-chat-bubble--in.is-last,
+.gw-chat-bubble--in.is-single { border-bottom-left-radius: 4px; }
+.gw-chat-bubble--out.is-last,
+.gw-chat-bubble--out.is-single { border-bottom-right-radius: 4px; }
+/* Content inside a navy bubble stays readable. */
+.gw-chat-bubble--out .text-muted-foreground { color: rgba(255, 255, 255, 0.72); }
+.gw-chat-bubble--out a { color: #f3d58c; }
+.gw-chat-bubble--out .gw-conv-transcript {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.gw-chat-bubble--out .gw-conv-transcript > summary,
+.gw-chat-bubble--out .gw-conv-transcript__body { color: #fff; }
+.gw-chat-bubble--in .gw-conv-auto { background: rgba(14, 42, 74, 0.07); }
+.gw-chat-bubble.is-email { max-width: min(92%, 36rem); }
+.gw-chat-bubble.is-call audio { width: 100%; min-width: 0; margin-top: 0.3rem; }
+/* Help chat: the assistant's spark avatar sits on its first bubble. */
+.gw-chat-bubble__who {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--ink);
+  margin-bottom: 0.3rem;
+}
+.gw-chat-bubble__note {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--clay);
+}
+.gw-chat-typing {
+  display: inline-flex;
+  gap: 4px;
+  padding: 0.3rem 0.1rem;
+}
+.gw-chat-typing span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold);
+  animation: gw-typing 1s infinite ease-in-out;
+}
+.gw-chat-typing span:nth-child(2) { animation-delay: 0.15s; }
+.gw-chat-typing span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes gw-typing {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+
+/* Delivery status: clock while sending, ticks pop in on sent / delivered, a shake on failure.
+   Only a change animates (.is-changed), never the history on load. */
+.gw-msg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.65rem;
+  color: inherit;
+  transform-origin: center;
+}
+.gw-msg-status--delivered { color: #f3d58c; }
+.gw-chat-bubble--in .gw-msg-status--delivered,
+.gw-chat-bubble--note .gw-msg-status--delivered { color: #2f6b4f; }
+.gw-msg-status--failed {
+  color: #ffb4a8;
+  font-weight: 800;
+}
+.gw-chat-bubble--note .gw-msg-status--failed,
+.gw-chat-bubble--in .gw-msg-status--failed { color: #9b2c2c; }
+.gw-msg-status--sending svg { animation: gw-status-tick 2.4s steps(8) infinite; }
+.gw-msg-status--sent.is-changed,
+.gw-msg-status--delivered.is-changed { animation: gw-status-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.gw-msg-status--failed.is-changed { animation: gw-status-shake 0.45s ease-in-out; }
+@keyframes gw-status-tick {
+  to { transform: rotate(360deg); }
+}
+@keyframes gw-status-pop {
+  0% { transform: scale(0.3); opacity: 0; }
+  60% { transform: scale(1.25); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes gw-status-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-3px); }
+  40%, 80% { transform: translateX(3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gw-chat-typing span,
+  .gw-msg-status--sending svg,
+  .gw-msg-status.is-changed { animation: none; }
 }

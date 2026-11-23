@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, HelpCircle, Search, SendHorizontal, Sparkles, UserRound } from "lucide-react";
+import { ChevronDown, HelpCircle, Search, SendHorizontal, Sparkles } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { askAssistant, fetchAffiliateFaqs, fetchAssistantHistory } from "@/store/slices/affiliateHelpSlice";
 import { ErrorNote, Loading } from "@/components/portal/kit";
 import { cn } from "@/lib/cn";
+import { ChatBubble, chatGroupPositions } from "@/components/chat/ChatBubble";
 
 /**
  * Affiliate help: searchable FAQ (EN/ES) + an assistant that answers only from
@@ -30,6 +31,7 @@ export default function AffiliateHelpPanel({ compact = false }: { compact?: bool
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
   }, [messages.length, asking]);
 
+  const groupPos = useMemo(() => chatGroupPositions(messages, (m) => (m.role === "user" ? "out" : "in"), (m) => m.created_at), [messages]);
   const items = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return faqs
@@ -84,29 +86,27 @@ export default function AffiliateHelpPanel({ compact = false }: { compact?: bool
           </h2>
         </div>
         <p className="pf-hint">{t("affHelp.assistantLead")}</p>
-        <div className="gw-assistant__log" ref={listRef} aria-live="polite">
+        <div className="gw-assistant__log gw-chat-log" ref={listRef} aria-live="polite">
           {!messages.length ? <p className="gw-assistant__empty">{t("affHelp.assistantEmpty")}</p> : null}
-          {messages.map((m) => (
-            <div key={m.id} className={cn("gw-bubble", m.role === "user" ? "is-me" : "is-bot")}>
-              {m.role === "assistant" ? (
-                <span className="gw-bubble__who" aria-hidden>
+          {messages.map((m, i) => (
+            <ChatBubble key={m.id} side={m.role === "user" ? "out" : "in"} pos={groupPos[i]} className={m.role === "assistant" ? "is-assistant" : undefined}>
+              {m.role === "assistant" && (groupPos[i] === "single" || groupPos[i] === "first") ? (
+                <span className="gw-chat-bubble__who" aria-hidden>
                   <Sparkles size={12} />
                 </span>
-              ) : (
-                <span className="gw-bubble__who" aria-hidden>
-                  <UserRound size={12} />
-                </span>
-              )}
+              ) : null}
               <p>{m.content}</p>
-              {m.handoff ? <span className="gw-bubble__handoff">{t("affHelp.handedOff")}</span> : null}
-            </div>
+              {m.handoff ? <span className="gw-chat-bubble__note">{t("affHelp.handedOff")}</span> : null}
+            </ChatBubble>
           ))}
           {asking ? (
-            <div className="gw-bubble is-bot is-typing" aria-label={t("affHelp.thinking")}>
-              <span />
-              <span />
-              <span />
-            </div>
+            <ChatBubble side="in" className="is-typing" label={t("affHelp.thinking")}>
+              <span className="gw-chat-typing" aria-hidden>
+                <span />
+                <span />
+                <span />
+              </span>
+            </ChatBubble>
           ) : null}
         </div>
         <ErrorNote error={askError} />

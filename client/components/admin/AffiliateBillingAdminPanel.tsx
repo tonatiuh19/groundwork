@@ -8,6 +8,7 @@ import { fetchAdminAssistantLog } from "@/store/slices/affiliateHelpSlice";
 import { BusyButton, StatusBadge, useBusyAction } from "@/components/portal/kit";
 import { useAdminCan } from "@/hooks/useAdminCan";
 import { useFormatters } from "@/lib/format";
+import { ChatBubble, chatGroupPositions } from "@/components/chat/ChatBubble";
 
 /**
  * Admin → Affiliate → "Platform plan & help": subscription status (free
@@ -35,6 +36,7 @@ export default function AffiliateBillingAdminPanel({ affiliateId }: { affiliateI
   const questions = log.filter((m) => m.role === "user").length;
   const handoffs = log.filter((m) => m.role === "assistant" && m.handoff).length;
 
+  const logPos = chatGroupPositions(log, (x) => (x.role === "user" ? "in" : "out"), (x) => x.created_at);
   return (
     <section className="pf-section gw-plan-admin">
       <div className="pf-section-head">
@@ -100,21 +102,28 @@ export default function AffiliateBillingAdminPanel({ affiliateId }: { affiliateI
       <p className="pf-hint">{t("affBillingAdmin.resendHint")}</p>
 
       {showLog ? (
-        <div className="gw-assistant__log gw-assistant__log--admin">
+        <div className="gw-assistant__log gw-assistant__log--admin gw-chat-log">
           {!log.length ? <p className="gw-assistant__empty">{t("affBillingAdmin.noQuestions")}</p> : null}
-          {log.map((m) => (
-            <div key={m.id} className={m.role === "user" ? "gw-bubble is-me" : "gw-bubble is-bot"}>
+          {log.map((m, i) => (
+            <ChatBubble
+              key={m.id}
+              side={m.role === "user" ? "in" : "out"}
+              pos={logPos[i]}
+              className={m.role === "assistant" ? "is-assistant" : undefined}
+              meta={
+                <span>
+                  {fmt.relative(m.created_at)}
+                  {m.handoff ? ` · ${t("affHelp.handedOff")}` : ""}
+                </span>
+              }
+            >
               {m.role === "assistant" ? (
-                <span className="gw-bubble__who" aria-hidden>
+                <span className="gw-chat-bubble__who" aria-hidden>
                   <Sparkles size={12} />
                 </span>
               ) : null}
               <p>{m.content}</p>
-              <span className="gw-bubble__meta">
-                {fmt.relative(m.created_at)}
-                {m.handoff ? ` · ${t("affHelp.handedOff")}` : ""}
-              </span>
-            </div>
+            </ChatBubble>
           ))}
         </div>
       ) : null}
