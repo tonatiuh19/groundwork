@@ -32,6 +32,8 @@ export default function ImproveWithAiButton({
   const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const unavailable = useAppSelector((s) => s.aiWrite.unavailable);
+  // A broken key says so (tell an admin) instead of "Coming soon".
+  const keyBroken = useAppSelector((s) => s.aiWrite.offReason === "errors.aiKeyInvalid" || s.aiWrite.offReason === "errors.aiKeyMissing");
   const plain = value.replace(/<[^>]+>/g, " ").trim();
   // Undo only while the box still holds the AI's text (typing over it makes the new text the draft).
   const canUndo = undo && undo.after === value;
@@ -44,16 +46,16 @@ export default function ImproveWithAiButton({
     if (improveDraft.fulfilled.match(r)) {
       setUndo({ before: value, after: r.payload });
       onChange(r.payload);
-    } else if (r.payload !== "errors.aiUnavailable") setError(String(r.payload || "errors.aiRewriteFailed"));
+    } else if (!["errors.aiUnavailable", "errors.aiKeyInvalid", "errors.aiKeyMissing"].includes(String(r.payload))) setError(String(r.payload || "errors.aiRewriteFailed"));
   };
 
   // Not set up yet: a calm "Coming soon" badge instead of an error (never calls the server again this session).
   if (unavailable && !canUndo) {
     return (
       <span className={cn("gw-ai-improve", className)}>
-        <span className={cn("gw-ai-improve__btn is-soon", compact && "is-compact")} role="note" aria-label={`${t("ai.improve")} · ${t("ai.comingSoon")}`} title={t("ai.comingSoonHint")}>
+        <span className={cn("gw-ai-improve__btn is-soon", compact && "is-compact")} role="note" aria-label={`${t("ai.improve")} · ${t(keyBroken ? "ai.offline" : "ai.comingSoon")}`} title={t(keyBroken ? "ai.offlineHint" : "ai.comingSoonHint")}>
           <Sparkles size={14} aria-hidden />
-          <span className="gw-ai-improve__soon" data-short={t("ai.soon")}>{t("ai.comingSoon")}</span>
+          <span className="gw-ai-improve__soon" data-short={t(keyBroken ? "ai.offline" : "ai.soon")}>{t(keyBroken ? "ai.offline" : "ai.comingSoon")}</span>
         </span>
       </span>
     );

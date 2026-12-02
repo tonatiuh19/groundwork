@@ -470,7 +470,9 @@
     "addendumNoScope": "Elija al menos un evento o afiliado antes de enviarlo.",
     "addendumNotSigned": "Solo se puede firmar por Groundwork un anexo que el afiliado ya firmó.",
     "addendumHasPaid": "Ya se pagaron montos de este anexo. Arréglelos primero en Comisiones.",
-    "addendumNotOpen": "Este anexo no está abierto para firmar."
+    "addendumNotOpen": "Este anexo no está abierto para firmar.",
+    "aiKeyInvalid": "La clave de IA no funciona. Avise a un administrador.",
+    "aiKeyMissing": "La IA aún no está configurada. Avise a un administrador."
   },
   "getCreditReport": {
     "metaTitle": "Reporte de crédito gratis · Sin afectar su puntaje",
@@ -950,7 +952,8 @@
     "admin": "Administrador",
     "agent": "Agente",
     "finance": "Finanzas",
-    "content": "Contenido"
+    "content": "Contenido",
+    "city_pipeline": "Solo City Pipeline"
   },
   "milestone": {
     "lead": "Prospecto",
@@ -1189,7 +1192,7 @@
     "staffLead": "Administra quién puede entrar al portal de administración y qué puede hacer.",
     "addStaff": "Agregar miembro del equipo",
     "role": "Rol",
-    "roleHelp": "Finanzas ve el dinero. Los agentes gestionan personas y proyectos. Contenido solo ve prospectos.",
+    "roleHelp": "Finanzas ve el dinero. Los agentes gestionan personas y proyectos. Contenido solo ve prospectos. Solo City Pipeline (por ejemplo, un arquitecto externo) ve todas las ciudades, registra actividad y sube documentos, nada más.",
     "lastLogin": "Último acceso",
     "you": "Tú",
     "phoneNumbersTitle": "Números de marca",
@@ -1326,7 +1329,8 @@
       "line_needs_owner": "Línea telefónica sin dueño",
       "inbound_email": "Correo de personas del CRM",
       "scorecard_alert": "Alerta de scorecard",
-      "city_partner": "Socios de Ciudad (firmas, W-9, solicitudes de ciudad, reuniones)"
+      "city_partner": "Socios de Ciudad (firmas, W-9, solicitudes de ciudad, reuniones)",
+      "ai_key_alert": "La clave de IA no funciona"
     },
     "actionNoteHint": "Nota opcional que se envía con este cambio de estado",
     "profileNav": "Abrir tu perfil",
@@ -5429,7 +5433,18 @@
     "improveHint": "Reescribe tu borrador para que se lea mejor. Mismo idioma, mismos nombres, enlaces y números. No se envía nada.",
     "comingSoon": "Muy pronto",
     "comingSoonHint": "Mejorar con IA ya casi está lista. Pronto pulirá tus borradores con un toque.",
-    "soon": "Pronto"
+    "soon": "Pronto",
+    "offline": "IA sin conexión",
+    "offlineHint": "La clave de IA no funciona. Avise a un administrador (Configuración → IA).",
+    "healthTitle": "IA",
+    "healthCheck": "Revisar ahora",
+    "healthLead": "Una clave de Anthropic hace funcionar Mejorar con IA y el asistente de ayuda de afiliados.",
+    "health_ok": "Funciona",
+    "health_invalid": "Clave inválida (revocada o incorrecta)",
+    "health_missing": "No hay clave",
+    "health_error": "No se pudo conectar con Anthropic ahora",
+    "healthChecked": "revisado {{when}}",
+    "healthFix": "Cree una clave nueva en la consola de Anthropic, póngala en ANTHROPIC_API_KEY en Vercel (Production), vuelva a desplegar y presione Revisar ahora."
   },
   "affQr": {
     "title": "Código QR",
@@ -5574,5 +5589,31 @@
       "countersigned": "Vigente",
       "void": "Anulado"
     }
+  },
+  "cityDocs": {
+    "tab": "Documentos",
+    "lead": "Planos y documentos entregados a la ciudad. Cada archivo guarda la fecha y hora exactas en que se subió y quién lo subió. Solo el equipo de Groundwork los ve.",
+    "pick": "Elija un archivo (PDF o imagen)",
+    "pickHint": "Hasta 25 MB",
+    "type": "Tipo",
+    "type_plans": "Planos",
+    "type_application": "Solicitud",
+    "type_city_comments": "Comentarios de la ciudad",
+    "type_approval": "Aprobación",
+    "type_other": "Otro",
+    "title": "Título",
+    "round": "Ronda",
+    "roundPlaceholder": "1ra entrega, Reentrega 2…",
+    "submittedAt": "Entregado a la ciudad (opcional)",
+    "notes": "Notas",
+    "upload": "Subir",
+    "uploading": "Subiendo…",
+    "none": "Aún no hay documentos.",
+    "uploadedBy": "Subido el {{when}} por {{name}}",
+    "submittedOn": "Entregado a la ciudad el {{when}}",
+    "open": "Abrir",
+    "delete": "Eliminar",
+    "deleteTitle": "¿Eliminar este documento?",
+    "deleteBody": "El archivo se borra para todos. Queda una nota en el registro de actividad."
   }
 }

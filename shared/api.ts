@@ -7,7 +7,9 @@ export type AdminRole =
   | "admin"
   | "agent"
   | "finance"
-  | "content";
+  | "content"
+  /** Outside collaborator (e.g. architect): City Pipeline only. */
+  | "city_pipeline";
 
 export type PortalActor = "admin" | "affiliate" | "contractor" | "client" | "city";
 
@@ -394,9 +396,12 @@ export type AdminPerm =
   | "settings"
   | "campaigns"
   | "mail.manage"
-  | "flows.write";
+  | "flows.write"
+  | "cities.read";
 
 export const ADMIN_PERMS: Record<AdminPerm, AdminRole[]> = {
+  /** City Pipeline: see cities, log activities, upload documents (stage / partner changes need approvals). */
+  "cities.read": ["super_admin", "admin", "city_pipeline"],
   leads: ["super_admin", "admin", "agent"],
   "people.read": ["super_admin", "admin", "agent", "finance"],
   "people.write": ["super_admin", "admin", "agent"],
@@ -2827,6 +2832,29 @@ export interface CityDetail {
   contacts: CityContact[];
   score: { score: number; missing: string[]; stale_contacts: number; duplicates: number } | null;
   activities: CityActivity[];
+  /** Staff only: can change stage / partners / city fields (false for the City Pipeline-only role). */
+  can_manage?: boolean;
+  /** Staff only (never partners): files on the city, newest first. */
+  documents?: CityDocument[];
+}
+
+export type CityDocType = "plans" | "application" | "city_comments" | "approval" | "other";
+
+/** A file on a city (plans submitted to the city, etc.). `uploaded_at` = exact upload time. */
+export interface CityDocument {
+  id: number;
+  doc_type: CityDocType;
+  title: string;
+  round_label: string | null;
+  /** When it was submitted to the city, if entered. */
+  submitted_at: string | null;
+  notes: string | null;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  uploaded_at: string | null;
+  by_name: string | null;
+  can_delete: boolean;
 }
 export interface CityPartnerAgreementState {
   id: number;

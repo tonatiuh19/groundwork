@@ -81,7 +81,12 @@ describe.runIf(hasDb)("POST /api/public/leads (integration)", () => {
   it("lists active platform owners for notify fan-out", async () => {
     const admins = await __test.listActiveTeamAdmins();
     const emails = admins.map((a) => a.email.toLowerCase());
-    expect(emails).toContain("teamdc@encoremortgage.org");
-    expect(emails).toContain("cesar@optimum-financial-group.com");
+    // Every active super admin is a recipient (no hardcoded people: staff emails change).
+    const [rows] = await __test.pool.query(
+      `SELECT LOWER(email) AS email FROM admins WHERE role = 'super_admin' AND status = 'active' AND email IS NOT NULL AND TRIM(email) <> ''`,
+    );
+    const supers = (rows as any[]).map((r) => String(r.email));
+    expect(supers.length).toBeGreaterThan(0);
+    for (const e of supers) expect(emails).toContain(e);
   });
 });

@@ -24,6 +24,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { useEffect } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import PortalShell from "@/components/portal/PortalShell";
 import GlobalVoiceManager from "@/components/GlobalVoiceManager";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -33,20 +34,35 @@ import { useScorecardEnabled } from "@/hooks/useScorecardEnabled";
 export default function AdminLayout() {
   const dispatch = useAppDispatch();
   const adminId = useAppSelector((s) => s.portalAuth.admin.user?.id);
+  // Outside collaborators (e.g. the architect): City Pipeline and their profile, nothing else.
+  const pipelineOnly = useAppSelector((s) => s.portalAuth.admin.user?.role) === "city_pipeline";
+  const location = useLocation();
   const scorecards = useScorecardEnabled();
   const mailUnread = useAppSelector((s) => (s.mail.status?.mailboxes ?? []).reduce((n, m) => n + m.unread, 0));
   // Mail unread badge: load once signed in, refresh every 2 minutes.
   useEffect(() => {
-    if (!adminId) return;
+    if (!adminId || pipelineOnly) return;
     void dispatch(fetchMailStatus());
     const id = window.setInterval(() => void dispatch(fetchMailStatus()), 120_000);
     return () => window.clearInterval(id);
-  }, [adminId, dispatch]);
+  }, [adminId, dispatch, pipelineOnly]);
   const conversationsEnabled = useAppSelector(
     (s) => !!s.portalAuth.admin.user?.conversations_enabled,
   );
 
-  const shell = (
+  if (pipelineOnly && !/^\/admin\/(city-pipeline|profile)(\/|$)/.test(location.pathname)) {
+    return <Navigate to="/admin/city-pipeline" replace />;
+  }
+
+  const shell = pipelineOnly ? (
+    <PortalShell
+      tabs={["/admin/city-pipeline"]}
+      actor="admin"
+      loginPath="/admin/login"
+      titleKey="portalNav.adminTitle"
+      nav={[{ to: "/admin/city-pipeline", labelKey: "cityPartner.navPipeline", icon: MapPinned, perm: "cities.read" }]}
+    />
+  ) : (
     <PortalShell
       tabs={["/admin", "/admin/leads", "/admin/projects", "/admin/conversations"]}
       actor="admin"
@@ -59,7 +75,7 @@ export default function AdminLayout() {
         // Visible to content (events) and agents (leads, read-only); writes gate inside the pages.
         { to: "/admin/events", labelKey: "portalNav.events", icon: CalendarDays, perm: ["events", "leads"], section: "portalNav.sectionGrow" },
         { to: "/admin/qr-codes", labelKey: "portalNav.qrCodes", icon: QrCode, perm: "events", section: "portalNav.sectionGrow" },
-        { to: "/admin/city-pipeline", labelKey: "cityPartner.navPipeline", icon: MapPinned, perm: "approvals", section: "portalNav.sectionGrow" },
+        { to: "/admin/city-pipeline", labelKey: "cityPartner.navPipeline", icon: MapPinned, perm: "cities.read", section: "portalNav.sectionGrow" },
         { to: "/admin/city-partners", labelKey: "cityPartner.navPartners", icon: Handshake, perm: ["approvals", "finance.read"], section: "portalNav.sectionGrow" },
         { to: "/admin/campaigns", labelKey: "portalNav.campaigns", icon: Megaphone, perm: "campaigns", section: "portalNav.sectionGrow" },
         { to: "/admin/flows", labelKey: "portalNav.flows", icon: Workflow, perm: "people.read", section: "portalNav.sectionGrow" },
@@ -89,7 +105,7 @@ export default function AdminLayout() {
   );
 
   // Provider must wrap PortalShell so Conversations (Outlet) can dial.
-  return conversationsEnabled ? (
+  return conversationsEnabled && !pipelineOnly ? (
     <GlobalVoiceManager>{shell}</GlobalVoiceManager>
   ) : (
     shell

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { addPipelineCity, fetchCityList, type CityScope } from "@/store/slices/cityPartnerSlice";
+import { useAdminCan } from "@/hooks/useAdminCan";
 import { fetchAdminCities } from "@/store/slices/citiesSlice";
 import { EmptyState, ErrorNote, FilterSelect, ListPager, SearchBox, StatCard } from "@/components/portal/kit";
 import { MultiSearchPicker } from "@/components/portal/SearchPickers";
@@ -21,14 +22,16 @@ export default function CityPipelineBoard({ scope, linkBase }: { scope: CityScop
   const fmt = useFormatters();
   const { list, loading, error } = useAppSelector((s) => s.cityPartner);
   const allCities = useAppSelector((s) => s.cities.adminList);
+  // Adding cities to the pipeline: staff with approvals (not the City Pipeline-only role).
+  const canManage = useAdminCan("approvals");
   const [f, setF] = useState({ q: "", stage: "", priority: "", follow_up: "", opened: "", sort: "name" });
   const [offset, setOffset] = useState(0);
   const [quickAdd, setQuickAdd] = useState<string | null>(null);
   const load = () => void dispatch(fetchCityList({ scope, ...f, limit: PAGE, offset }));
   useEffect(load, [dispatch, scope, f, offset]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (scope === "admin") void dispatch(fetchAdminCities());
-  }, [dispatch, scope]);
+    if (scope === "admin" && canManage) void dispatch(fetchAdminCities());
+  }, [dispatch, scope, canManage]);
   const set = (k: keyof typeof f) => (v: string) => {
     setOffset(0);
     setF({ ...f, [k]: v });
@@ -54,7 +57,7 @@ export default function CityPipelineBoard({ scope, linkBase }: { scope: CityScop
           <StatCard labelKey="cityPartner.kpi.overdue" value={list.kpis.overdue} tone={list.kpis.overdue ? "alert" : undefined} hint={t("cityPartner.kpi.dueToday", { count: list.kpis.due_today })} />
         </div>
       ) : null}
-      {scope === "admin" ? (
+      {scope === "admin" && canManage ? (
         <div className="pf-card">
           <MultiSearchPicker
             icon={Plus}

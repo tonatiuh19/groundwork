@@ -27,6 +27,7 @@ import AffiliateFaqPanel from "@/components/admin/AffiliateFaqPanel";
 import LendersPanel from "@/components/admin/LendersPanel";
 import SpamShieldPanel from "@/components/admin/SpamShieldPanel";
 import TeamBookingPanel from "@/components/admin/TeamBookingPanel";
+import AiHealthPanel from "@/components/admin/AiHealthPanel";
 import { centsToDollars, dollarsToCents } from "@/lib/format";
 import { KitSkeleton } from "@/components/partnerKit/PartnerKit";
 
@@ -126,6 +127,7 @@ export default function AdminSettings() {
       ) : null}
 
       {showTeamNotify ? <TeamBookingPanel className="pf-section" /> : null}
+      {showTeamNotify ? <AiHealthPanel className="pf-section" /> : null}
 
       {showTeamNotify ? <DealStatusesPanel className="pf-section" /> : null}
 

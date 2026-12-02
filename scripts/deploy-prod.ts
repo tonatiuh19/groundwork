@@ -7,6 +7,7 @@ import path from "path";
 import mysql from "mysql2/promise";
 import { checkApiIndexInline } from "./check-api-inline";
 import { ask, notify, projectName } from "./deployAsk";
+import { collectReleaseChanges, markSnapshotAnnounced, postReleaseNotesToSlack, writeReleaseNotes } from "./releaseNotes";
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -653,6 +654,42 @@ async function main() {
   );
   await tagRelease(deployVersion);
   await notify(`🎉 <b>${projectName} ${deployVersion} is live.</b>`);
+  stage = "release notes";
+  await announceRelease(deployVersion);
+}
+
+/** "What's new" to the Slack releases channel: only after a successful deploy, never fails it. */
+async function announceRelease(version: string): Promise<void> {
+  try {
+    const lastSnapshot = await withDb(async (conn) => {
+      const [rows] = await conn.query<mysql.RowDataPacket[]>(`SELECT setting_value FROM system_settings WHERE setting_key = 'release_notes_snapshot' LIMIT 1`);
+      return (rows as mysql.RowDataPacket[])[0]?.setting_value ? String((rows as mysql.RowDataPacket[])[0].setting_value) : null;
+    });
+    const changes = collectReleaseChanges(lastSnapshot);
+    const saveSnapshot = async () => {
+      if (!changes.snapshot) return;
+      markSnapshotAnnounced(changes.snapshot);
+      await withDb((conn) =>
+        conn.execute(
+          `INSERT INTO system_settings (setting_key, setting_value, description, updated_at)
+           VALUES ('release_notes_snapshot', ?, 'Code snapshot last announced in Slack release notes (deploy-prod).', NOW())
+           ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()`,
+          [changes.snapshot],
+        ),
+      );
+    };
+    if (!changes.hasBaseline) {
+      // First run: everything up to now counts as announced; the next deploy posts only new changes.
+      await saveSnapshot();
+      console.log("ℹ️  Release notes baseline recorded. The next deploy announces only new changes.");
+      return;
+    }
+    if (!(await postReleaseNotesToSlack(await writeReleaseNotes(version, changes)))) return;
+    console.log("📣 Release notes posted to Slack.");
+    await saveSnapshot();
+  } catch (e) {
+    console.warn(`⚠️  Release announcement skipped: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 main().catch(async (error) => {

@@ -470,7 +470,9 @@
     "addendumNoScope": "Pick at least one event or affiliate before sending.",
     "addendumNotSigned": "Only an agreement the affiliate signed can be countersigned.",
     "addendumHasPaid": "Amounts under this agreement were already paid. Settle them in Commissions first.",
-    "addendumNotOpen": "This agreement isn't open for signing."
+    "addendumNotOpen": "This agreement isn't open for signing.",
+    "aiKeyInvalid": "The AI key isn't working. Tell an admin.",
+    "aiKeyMissing": "AI isn't set up yet. Tell an admin."
   },
   "getCreditReport": {
     "metaTitle": "Free credit report · No score impact",
@@ -950,7 +952,8 @@
     "admin": "Admin",
     "agent": "Agent",
     "finance": "Finance",
-    "content": "Content"
+    "content": "Content",
+    "city_pipeline": "City Pipeline only"
   },
   "milestone": {
     "lead": "Lead",
@@ -1189,7 +1192,7 @@
     "staffLead": "Manage who can sign in to the admin portal and what they can do.",
     "addStaff": "Add staff member",
     "role": "Role",
-    "roleHelp": "Finance sees money. Agents manage people and projects. Content sees leads only.",
+    "roleHelp": "Finance sees money. Agents manage people and projects. Content sees leads only. City Pipeline only (e.g. an outside architect) sees every city, logs activity and uploads documents, nothing else.",
     "lastLogin": "Last sign-in",
     "you": "You",
     "phoneNumbersTitle": "Brand phone numbers",
@@ -1326,7 +1329,8 @@
       "line_needs_owner": "Phone line needs a new owner",
       "inbound_email": "Email from CRM people",
       "scorecard_alert": "Scorecard alert",
-      "city_partner": "City Partners (signed, W-9, city requests, meetings)"
+      "city_partner": "City Partners (signed, W-9, city requests, meetings)",
+      "ai_key_alert": "AI key not working"
     },
     "actionNoteHint": "Optional note sent with this status change",
     "profileNav": "Open your profile",
@@ -5429,7 +5433,18 @@
     "improveHint": "Rewrites your draft so it reads better. Same language, same names, links and numbers. Nothing is sent.",
     "comingSoon": "Coming soon",
     "comingSoonHint": "Improve with AI is almost ready. Soon it will polish your drafts with one tap.",
-    "soon": "Soon"
+    "soon": "Soon",
+    "offline": "AI offline",
+    "offlineHint": "The AI key isn't working. Tell an admin (Settings → AI).",
+    "healthTitle": "AI",
+    "healthCheck": "Check now",
+    "healthLead": "One Anthropic key powers Improve with AI and the affiliate Help assistant.",
+    "health_ok": "Working",
+    "health_invalid": "Key invalid (revoked or wrong)",
+    "health_missing": "No key set",
+    "health_error": "Couldn't reach Anthropic right now",
+    "healthChecked": "checked {{when}}",
+    "healthFix": "Create a new key in the Anthropic Console, set ANTHROPIC_API_KEY in Vercel (Production), redeploy, then press Check now."
   },
   "affQr": {
     "title": "QR code",
@@ -5574,5 +5589,31 @@
       "countersigned": "In effect",
       "void": "Void"
     }
+  },
+  "cityDocs": {
+    "tab": "Documents",
+    "lead": "Plans and paperwork submitted to the city. Each file keeps the exact date and time it was uploaded and who uploaded it. Only Groundwork staff see these.",
+    "pick": "Choose a file (PDF or image)",
+    "pickHint": "Up to 25 MB",
+    "type": "Type",
+    "type_plans": "Plans",
+    "type_application": "Application",
+    "type_city_comments": "City comments",
+    "type_approval": "Approval",
+    "type_other": "Other",
+    "title": "Title",
+    "round": "Round",
+    "roundPlaceholder": "1st submittal, Resubmittal 2…",
+    "submittedAt": "Submitted to the city (optional)",
+    "notes": "Notes",
+    "upload": "Upload",
+    "uploading": "Uploading…",
+    "none": "No documents yet.",
+    "uploadedBy": "Uploaded {{when}} by {{name}}",
+    "submittedOn": "Submitted to the city {{when}}",
+    "open": "Open",
+    "delete": "Delete",
+    "deleteTitle": "Delete this document?",
+    "deleteBody": "The file is removed for everyone. A note stays in the Activity log."
   }
 }

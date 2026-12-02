@@ -233,6 +233,15 @@ The source of truth is `ADMIN_PERMS` (`shared/api.ts`, mirrored inline in `api/i
 - `SideDrawer` (`components/portal/SideDrawer.tsx`): right slide-over (full width on phones, 34rem on desktop), paper body, white header with a navy icon tile + serif title + subtitle, gold left rule, sticky white footer for actions. Escape / backdrop close (blocked while saving; with stacked drawers only the top one closes); sits under `.pf-modal-backdrop` so confirm dialogs stack on top. `DetailList` = read-only label/value tiles for the page itself.
 - Client and affiliate detail pages show a **Details** card (`DetailList`) with **Edit details**; the drawer holds the full form grouped into clay uppercase sections (Contact · Property/Affiliate program · Account · Internal notes). Name, email, phone, language are editable for affiliates too. Changing the **email** (sign-in identity) shows a gold note ("we notify the old and the new address"), and on save both addresses get a notice, the billing record updates and the change is audited.
 
+### City documents + City Pipeline-only staff
+
+- City → **Documents** tab (staff only, `CityDocumentsPanel`): paper-colored upload card with a dashed drop zone (gold when a file is chosen), type / title / round / submitted-to-city date-time / notes, gold Upload. List rows: icon tile (PDF or image), title, gold pill tags (type, round), "Uploaded Dec 2, 2026, 11:07 AM by …" (Pacific), optional "Submitted to the city …", file name + size, Open and a danger trash (only when allowed); actions wrap under the text on phones.
+- City Pipeline-only accounts (role `city_pipeline`) get a one-item admin shell (City Pipeline); any other admin URL redirects there. Pipeline and city-sheet fields render disabled (`gw-city-readonly` fieldset) and the "Add city" picker is hidden.
+
+### AI key health
+
+- Settings → AI (`AiHealthPanel`, `#ai-health`): status line with a colored dot (green Working, red Key invalid / No key, gold Couldn't reach), "checked 5 min ago", Check now button, fix steps when broken. Improve with AI shows a muted "AI offline" badge (tooltip: tell an admin) when the key is dead, instead of "Coming soon"; a working check brings the buttons back in the same session.
+
 ### Chat bubbles (shared)
 
 - One component, `ChatBubble` (`client/components/chat/ChatBubble.tsx`), for staff Conversations, the affiliate Help chat and the staff view of it. iMessage-style in Groundwork colors: **us** = navy gradient (`#1d4a78 → --ink`) with white text and a soft shadow; **them** = white with a warm hairline (`rgba(217,199,160,.45)`); **internal note** = gold tint with a dashed gold border; **system** = centered dashed pill. 18px radius; consecutive messages from the same side within 5 minutes form a run (`chatGroupPositions`): 3px apart, inner corners tighten to 6px, and only the last bubble gets the tail. Time + delivery ticks sit inside the bubble at the bottom right (tabular numbers). Log containers add `gw-chat-log` (solid surface via `--chat-surface` so tails blend in). Max width 82% (emails 92%), wraps long links, no sideways scroll at 320px.

@@ -11,6 +11,7 @@ import type {
   CityPartnerOnboarding,
   CityPartnerOverview,
   CityPipelineCity, CityAppointmentRow } from "@shared/api";
+import { put as putBlob } from "@vercel/blob/client";
 import { api } from "@/lib/api";
 import { createApiThunk } from "@/lib/portalThunk";
 
@@ -78,6 +79,16 @@ export const approveCityRequest = createApiThunk<{ ok: true }, { id: number; cit
 export const declineCityRequest = createApiThunk<{ ok: true }, { id: number; reason: string }>("cityPartner/declineRequest", "admin", async ({ id, reason }) => (await api.post(`/admin/city-requests/${id}/decline`, { reason })).data);
 export const fetchCityStaff = createApiThunk<{ staff: { id: number; name: string }[]; suggested_id: number | null }, void>("cityPartner/staff", "city", async () => (await api.get("/city/staff")).data);
 /** Staff City Pipeline → Meetings tab: every appointment tagged with the city. */
+/** Upload a city document: token → straight to private storage → register (returns the city detail). */
+export const uploadCityDocument = createApiThunk<
+  CityDetail,
+  { id: number; file: File; meta: { doc_type: string; title?: string; round_label?: string; submitted_at?: string | null; notes?: string } }
+>("cityPartner/uploadDoc", "admin", async ({ id, file, meta }) => {
+  const grant = (await api.post<{ client_token: string; pathname: string }>(`/admin/city-pipeline/${id}/documents/upload-token`, { content_type: file.type, size_bytes: file.size })).data;
+  await putBlob(grant.pathname, file, { access: "private", token: grant.client_token, contentType: file.type, multipart: file.size > 8 * 1024 * 1024 });
+  return (await api.post(`/admin/city-pipeline/${id}/documents`, { ...meta, pathname: grant.pathname, file_name: file.name })).data;
+});
+export const deleteCityDocument = createApiThunk<CityDetail, { id: number; docId: number }>("cityPartner/deleteDoc", "admin", async ({ id, docId }) => (await api.delete(`/admin/city-pipeline/${id}/documents/${docId}`)).data);
 export const fetchCityAppointments = createApiThunk<{ items: CityAppointmentRow[] }, number>("cityPartner/cityAppointments", "admin", async (cityId) => (await api.get(`/admin/city-pipeline/${cityId}/appointments`)).data);
 export const fetchCityMeetings = createApiThunk<{ items: CityMeeting[] }, number | void>("cityPartner/meetings", "city", async (cityId) => (await api.get("/city/meetings", { params: cityId ? { city_id: cityId } : {} })).data);
 export const bookCityMeeting = createApiThunk<{ item: CityMeeting; conflicts: number }, Record<string, unknown>>("cityPartner/bookMeeting", "city", async (body) => (await api.post("/city/meetings", body)).data);
@@ -112,7 +123,7 @@ type State = {
 const initialState: State = { list: null, detail: null, partners: [], partnersTotal: 0, partner: null, overview: null, onboarding: null, clients: [], fees: [], allFees: [], feesTotal: 0, feeTotals: [], loading: false, saving: false, error: null, invitePreview: null, previewing: false, myRequests: [], requests: [], pendingRequests: 0, meetings: [], cityAppointments: [], staff: [], suggestedStaffId: null };
 
 const reads = [fetchAllCityFees, fetchCityList, fetchCityDetail, fetchCityPartners, fetchCityPartner, fetchCityOverview, fetchCityOnboarding, fetchCityClients, fetchCityFees] as const;
-const writes = [updateCity, addCityActivity, deleteCityActivity, addPipelineCity, saveCityIntel, verifyCityIntel, addCityContact, deleteCityContact, createCityPartner, updateCityPartner, resendCityPartnerInvite, countersignCityAgreement, voidCityAgreement, reviewCityW9, updateCityFee, setProjectFundsReceived, signCityAgreement, submitCityW9, updateCityProfile, deleteCityPartner, requestCity, approveCityRequest, declineCityRequest, bookCityMeeting, cancelCityMeeting] as const;
+const writes = [uploadCityDocument, deleteCityDocument, updateCity, addCityActivity, deleteCityActivity, addPipelineCity, saveCityIntel, verifyCityIntel, addCityContact, deleteCityContact, createCityPartner, updateCityPartner, resendCityPartnerInvite, countersignCityAgreement, voidCityAgreement, reviewCityW9, updateCityFee, setProjectFundsReceived, signCityAgreement, submitCityW9, updateCityProfile, deleteCityPartner, requestCity, approveCityRequest, declineCityRequest, bookCityMeeting, cancelCityMeeting] as const;
 
 const slice = createSlice({
   name: "cityPartner",
@@ -195,7 +206,7 @@ const slice = createSlice({
         s.allFees = s.allFees.map((f) => (f.id === a.payload.item.id ? a.payload.item : f));
         if (s.partner) s.partner.fees = s.partner.fees.map((f) => (f.id === a.payload.item.id ? a.payload.item : f));
       })
-      .addMatcher(isAnyOf(fetchCityDetail.fulfilled, updateCity.fulfilled, addCityActivity.fulfilled, deleteCityActivity.fulfilled, saveCityIntel.fulfilled, verifyCityIntel.fulfilled, addCityContact.fulfilled, deleteCityContact.fulfilled), (s, a) => {
+      .addMatcher(isAnyOf(fetchCityDetail.fulfilled, uploadCityDocument.fulfilled, deleteCityDocument.fulfilled, updateCity.fulfilled, addCityActivity.fulfilled, deleteCityActivity.fulfilled, saveCityIntel.fulfilled, verifyCityIntel.fulfilled, addCityContact.fulfilled, deleteCityContact.fulfilled), (s, a) => {
         s.detail = a.payload;
       })
       .addMatcher(isAnyOf(fetchCityOnboarding.fulfilled, signCityAgreement.fulfilled, submitCityW9.fulfilled), (s, a) => {

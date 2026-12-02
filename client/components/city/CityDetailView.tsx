@@ -11,8 +11,9 @@ import { Celebrate, JourneyTracker, KitSkeleton } from "@/components/partnerKit/
 import { useFormatters } from "@/lib/format";
 import { CityMeetingsPanel } from "@/components/city/CityPartnerRequests";
 import CityAppointmentsPanel from "@/components/city/CityAppointmentsPanel";
+import CityDocumentsPanel from "@/components/city/CityDocumentsPanel";
 
-type Tab = "pipeline" | "activity" | "intel" | "meetings";
+type Tab = "pipeline" | "activity" | "intel" | "meetings" | "documents";
 const today = () => new Date().toISOString().slice(0, 10);
 
 function PipelineForm({ scope, d }: { scope: CityScope; d: CityDetail }) {
@@ -381,16 +382,24 @@ export default function CityDetailView({ scope, id }: { scope: CityScope; id: nu
           // Partners book meetings here and invite Groundwork staff (lands on their calendar).
           // Partners book meetings here; staff see every appointment tagged with the city (and schedule one).
           { value: "meetings" as const, labelKey: "cityPartner.tabMeetings" },
+          // Staff only: plans and paperwork submitted to the city.
+          ...(scope === "admin" ? [{ value: "documents" as const, labelKey: "cityDocs.tab", count: d.documents?.length || null }] : []),
         ]}
       />
       <section className="pf-card">
         {tab === "pipeline" ? (
-<PipelineForm scope={scope} d={d} />
+          // City Pipeline-only staff see the fields but can't change stage / partners.
+          <fieldset className="gw-city-readonly" disabled={scope === "admin" && d.can_manage === false}>
+            <PipelineForm scope={scope} d={d} />
+          </fieldset>
         ) : null}
         {tab === "activity" ? <ActivityLog scope={scope} d={d} /> : null}
         {tab === "intel" ? (
-<IntelPanel scope={scope} d={d} />
+          <fieldset className="gw-city-readonly" disabled={scope === "admin" && d.can_manage === false}>
+            <IntelPanel scope={scope} d={d} />
+          </fieldset>
         ) : null}
+        {tab === "documents" && scope === "admin" ? <CityDocumentsPanel d={d} /> : null}
         {tab === "meetings" && scope === "city" ? <CityMeetingsPanel cityId={d.city.id} cityName={d.city.name} /> : null}
         {tab === "meetings" && scope === "admin" ? <CityAppointmentsPanel cityId={d.city.id} /> : null}
       </section>

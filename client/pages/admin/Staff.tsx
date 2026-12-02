@@ -31,7 +31,7 @@ import { AdminPhoneNumbersPanel } from "@/components/admin/AdminPhoneNumbersPane
 import { useFormatters } from "@/lib/format";
 import { isDemotingAccountStatus } from "@/lib/accountStatus";
 
-const ROLES = ["super_admin", "admin", "agent", "finance", "content"] as const;
+const ROLES = ["super_admin", "admin", "agent", "finance", "content", "city_pipeline"] as const;
 const STATUSES = ["active", "inactive", "suspended"] as const;
 
 export default function AdminStaff() {

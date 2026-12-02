@@ -84,7 +84,7 @@ mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASS" "$DB_NAME" \
 npm run deploy:prod
 ```
 
-Git: runs only on `main`, never behind origin, never with `.env` / key files. Uncommitted or unpushed work is asked about first: commit + push with the suggested message (rule-based from the changed files) or my own, "I'll handle it in the terminal" (waits until main is clean and pushed), or abort. Order: git → api inline check → typecheck → vitest (live progress bar) → strict git re-check → version (suggested patch / minor / custom / type it / abort) → `vercel --prod` → stamp `system_settings.app_version` → tag `v<version>`. `--allow-dirty` ships uncommitted files. Questions also go to Telegram when `TELEGRAM_BOT_TOKEN` is set (`scripts/deployAsk.ts`; first answer wins, terminal or Telegram; only the saved `TELEGRAM_CHAT_ID` can answer), plus started / live / aborted messages. Once tests have started, any abort purges test data, and a failed purge stops the deploy.
+Git: runs only on `main`, never behind origin, never with `.env` / key files. Uncommitted or unpushed work is asked about first: commit + push with the suggested message (rule-based from the changed files) or my own, "I'll handle it in the terminal" (waits until main is clean and pushed), or abort. Order: git → api inline check → typecheck → vitest (live progress bar) → strict git re-check → version (suggested patch / minor / custom / type it / abort) → `vercel --prod` → stamp `system_settings.app_version` → tag `v<version>`. `--allow-dirty` ships uncommitted files. Questions also go to Telegram when `TELEGRAM_BOT_TOKEN` is set (`scripts/deployAsk.ts`; first answer wins, terminal or Telegram; only the saved `TELEGRAM_CHAT_ID` can answer), plus started / live / aborted messages. Once tests have started, any abort purges test data, and a failed purge stops the deploy. After it's live, `announceRelease` (`scripts/releaseNotes.ts`, ported from optimum-credit) posts "what's new" to Slack (`SLACK_BOT_TOKEN` of the "Groundwork Updates" bot + `SLACK_RELEASES_CHANNEL_ID`, local `.env`): Claude (`ANTHROPIC_API_KEY`, `ANTHROPIC_RELEASE_NOTES_MODEL`) writes staff bullets in English from the diff since the last announced snapshot (`system_settings.release_notes_snapshot` + local ref `refs/gw/release-notes`); no key → commit list. Never fails a deploy; missing Slack config just skips.
 
 ### Spam shield (public forms)
 
@@ -107,7 +107,7 @@ Staff notify events are **routed by area** (Settings → Team notifications → 
 
 ### Improve with AI (staff composers)
 
-- `POST /api/admin/ai/improve-text` (any staff) → `aiImproveText` (Claude via `assistantApi`, model `ANTHROPIC_REWRITE_MODEL` default `claude-haiku-5-5`): same language, never invents facts; `aiRewriteKeepsFacts` refuses any rewrite that adds / drops a `{{placeholder}}`, link, email or number (422 `errors.aiChangedFacts`). Nothing is sent or saved. UI: `ImproveWithAiButton` (rewrite in place + Undo) in every staff composer; new composers MUST use it. Tests fake Claude with `__testSetAssistantApi`.
+- `POST /api/admin/ai/improve-text` (any staff) → `aiImproveText` (Claude via `assistantApi`, model `ANTHROPIC_REWRITE_MODEL` default `claude-haiku-5-5`): same language, never invents facts; `aiRewriteKeepsFacts` refuses any rewrite that adds / drops a `{{placeholder}}`, link, email or number (422 `errors.aiChangedFacts`). Nothing is sent or saved. UI: `ImproveWithAiButton` (rewrite in place + Undo) in every staff composer; new composers MUST use it. Tests fake Claude with `__testSetAssistantApi`. One key (`ANTHROPIC_API_KEY`) also runs the affiliate Help assistant: a 401 / 403 becomes `errors.aiKeyInvalid` (missing → `errors.aiKeyMissing`), `noteAiKeyBroken` bells super admins once a day (`ai_key_alert`, `system_settings.ai_key_alert_at`), Settings → AI shows `GET /api/admin/ai/health` (`aiKeyHealth`, 1-hour cache).
 
 ### Automatic messages
 
@@ -132,6 +132,11 @@ Staff notify events are **routed by area** (Settings → Team notifications → 
 - Portal UI is built from the partner portal kit (`client/components/partnerKit/PartnerKit.tsx`); future partner roles reuse it. Feed: `/api/city/feed` (activities, `city_stage_changes`, Opened City moments, homeowner milestones as first name + last initial, fees, agreement); overview adds 12-month `earnings` and `next_due_on`.
 - City intelligence uses Groundwork's own rules, never an outside AI: `cityIntelScore`, `cityNextStep`, `cityFollowUp`, duplicate / stale contact checks, printable intel sheet / leave-behind / 2-part agenda (`CityPrint`).
 - Tests: partner emails and city names `gw<suite>-<ts>-…`; set `GW_CP_TEST_PREFIX` and insert your own approved agreement version (notes start with the prefix): `cpTemplateScopeSql` hides real versions from tests and test versions from partners.
+
+### City documents + City Pipeline-only role
+
+- `city_documents` (private Blob `city-docs/{city}/…`, upload-token → browser `put` → register, bytes sniffed, `created_at` = upload time, optional `submitted_at` / `round_label`); routes under `/api/admin/city-pipeline/:id/documents`; never shown to City Partners; each upload / delete adds a `city_activities` row.
+- Admin role `city_pipeline` (outside architect): perm `cities.read` only. `requirePortal` hard-locks it to `cityPipelineRoleAllowed` (pipeline, `/api/admin/auth/*`, `/api/admin/me` + bell), whatever a route's own guard, so new admin routes stay closed to it. City PATCH / add city / intel / contacts need `approvals`; it deletes only its own activities / documents. Never a staff-notify recipient (`listActiveTeamAdmins` role list).
 
 ### Cities
 - Partner emails use `tplPartnerEmail` (`tplCityPartnerInvite` / `Countersigned` / `FeePaid`); the invite preview routes (`POST /api/admin/city-partners/invite-preview`, `GET …/:id/invite-preview`) render the same template and never send.

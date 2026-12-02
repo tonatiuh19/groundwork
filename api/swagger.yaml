@@ -939,6 +939,44 @@ paths:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
         "200": { description: "{ ok, ... }" }
+  /api/admin/city-pipeline/{id}/documents/upload-token:
+    post:
+      summary: "City document: upload grant"
+      tags: [portal-admin]
+      description: "Requires `cities.read` (super_admin, admin, city_pipeline). Body { content_type (pdf / jpeg / png / webp), size_bytes (≤ 25 MB) }. Returns a private Blob client token + pathname city-docs/{id}/…; the browser uploads straight to storage."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ ok, client_token, pathname }" }
+        "400": { description: "validation.documentFile | validation.documentTooLarge" }
+  /api/admin/city-pipeline/{id}/documents:
+    post:
+      summary: "City document: register an uploaded file"
+      tags: [portal-admin]
+      description: "Requires `cities.read`. Body { pathname, file_name, doc_type (plans | application | city_comments | approval | other), title?, round_label?, submitted_at? (ISO), notes? }. Checks the bytes match the type (else deletes the file, 400). Upload time is recorded; an Activity log entry is added. Returns the city detail (documents[] newest first; staff only, never partners)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "201": { description: "CityDetail" }
+  /api/admin/city-pipeline/{id}/documents/{docId}/file:
+    get:
+      summary: "Open a city document"
+      tags: [portal-admin]
+      description: "Requires `cities.read`. 302 to a 5-minute presigned private link."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: docId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "302": { description: "Redirect" }
+    delete:
+      summary: "Delete a city document"
+      tags: [portal-admin]
+      description: "Requires `cities.read`; `approvals` deletes any, the City Pipeline role only its own (403). Removes the file and logs it in Activity."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: docId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "CityDetail" }
   /api/admin/city-pipeline/{id}/activities:
     post:
       summary: "Log an activity"
@@ -5812,11 +5850,18 @@ paths:
         "200": { description: PhoneLineSettings }
         "400": { description: "validation.ringNumberInvalid | validation.ringNumberLoop | validation.ringNumberLimit | validation.invalidField" }
         "403": { description: errors.forbidden }
+  /api/admin/ai/health:
+    get:
+      summary: "AI key health (Settings → AI)"
+      tags: [portal-admin]
+      description: "Requires `settings`. Whether ANTHROPIC_API_KEY works (one free models call, cached 1 hour per instance; ?force=1 checks now). status ok | invalid (401/403) | missing | error. A broken key bells active super admins once a day (ai_key_alert)."
+      responses:
+        "200": { description: "{ ok, status, checked_at }" }
   /api/admin/ai/improve-text:
     post:
       summary: "Improve with AI: rewrite a staff draft (any staff composer). Nothing is sent or saved."
       tags: [admin]
-      description: "Any staff session. Body { text (3-8000 chars), kind: sms|email|note|template }. Claude (ANTHROPIC_REWRITE_MODEL, default claude-haiku-5-5) rewrites in the draft's language and tone rules; email returns simple HTML. The rewrite must keep every {{placeholder}}, link, email and number of the draft and add none, else 422 errors.aiChangedFacts (the composer keeps the original). 400 errors.aiTextTooShort / errors.aiTextTooLong, 422 errors.aiRewriteFailed, 503 errors.aiUnavailable (no API key or API error)."
+      description: "Any staff session. Body { text (3-8000 chars), kind: sms|email|note|template }. Claude (ANTHROPIC_REWRITE_MODEL, default claude-haiku-5-5) rewrites in the draft's language and tone rules; email returns simple HTML. The rewrite must keep every {{placeholder}}, link, email and number of the draft and add none, else 422 errors.aiChangedFacts; 503 errors.aiKeyInvalid (key revoked / wrong) or errors.aiKeyMissing (the composer keeps the original). 400 errors.aiTextTooShort / errors.aiTextTooLong, 422 errors.aiRewriteFailed, 503 errors.aiUnavailable (no API key or API error)."
       responses:
         "200": { description: "{ ok, text }" }
         "400": { description: "errors.aiTextTooShort | errors.aiTextTooLong" }

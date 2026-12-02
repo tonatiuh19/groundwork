@@ -1314,8 +1314,8 @@ async function adminNotifyChannelMetaForAdmin(adminId: number) {
 
 async function insertAdminInAppNotification(opts: {
   adminId: number;
-  /** scorecard_alert: super admins only, sent straight from the scorecard engine (not routed). */
-  eventKey: AdminNotifyEventKey | "scorecard_alert";
+  /** scorecard_alert / ai_key_alert: super admins only, sent straight from their engine (not routed). */
+  eventKey: AdminNotifyEventKey | "scorecard_alert" | "ai_key_alert";
   title: string;
   body?: string | null;
   linkUrl?: string | null;
@@ -3421,9 +3421,11 @@ type AdminPerm =
   | "settings"
   | "campaigns"
   | "mail.manage"
-  | "flows.write";
+  | "flows.write"
+  | "cities.read";
 
 const ADMIN_PERMS: Record<AdminPerm, AdminRole[]> = {
+  "cities.read": ["super_admin", "admin", "city_pipeline"],
   leads: ["super_admin", "admin", "agent"],
   "people.read": ["super_admin", "admin", "agent", "finance"],
   "people.write": ["super_admin", "admin", "agent"],
@@ -3514,6 +3516,12 @@ async function contractorBillingLocked(contractorId: number): Promise<boolean> {
   return price > 0;
 }
 
+/** Admin routes a City Pipeline-only account may reach: the pipeline, its own session and profile / bell. Pure. */
+export function cityPipelineRoleAllowed(url: string): boolean {
+  const path = String(url || "").split("?")[0];
+  return /^\/api\/admin\/(city-pipeline(\/|$)|auth\/|me(\/(notifications|notifications\/read|avatar|ably-token))?$)/.test(path);
+}
+
 function requirePortal(actor: PortalActor) {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -3522,6 +3530,9 @@ function requirePortal(actor: PortalActor) {
       res.locals.portalUser = user;
       // "View as partner" is read-only: nothing can be signed, logged or edited from it.
       if (user.view_as_admin && req.method !== "GET") return res.status(403).json({ error: "errors.viewOnly" });
+      // City Pipeline-only staff (outside architect): every other admin route is closed, whatever its own guard.
+      if (actor === "admin" && user.role === "city_pipeline" && !cityPipelineRoleAllowed(req.originalUrl))
+        return res.status(403).json({ error: "errors.forbidden" });
       // Contractor membership: unpaid → only billing (and the application) stay open.
       if (
         actor === "contractor" &&
@@ -19024,7 +19035,7 @@ function registerAdminRoutes(app: Express) {
       if (!first) throw new HttpError(400, "validation.firstNameRequired");
       if (!last) throw new HttpError(400, "validation.lastNameRequired");
       if (
-        !["super_admin", "admin", "agent", "finance", "content"].includes(role)
+        !["super_admin", "admin", "agent", "finance", "content", "city_pipeline"].includes(role)
       ) {
         throw new HttpError(400, "validation.invalidField");
       }
@@ -19372,7 +19383,7 @@ function registerAdminRoutes(app: Express) {
       }
       const role = String(rows[0].role);
       if (
-        !["super_admin", "admin", "agent", "finance", "content"].includes(role)
+        !["super_admin", "admin", "agent", "finance", "content", "city_pipeline"].includes(role)
       ) {
         throw new HttpError(400, "validation.invalidField");
       }
@@ -25418,6 +25429,13 @@ function registerConversationsRoutes(app: Express) {
 
   // Improve with AI: any staff composer (Conversations, Mail, lead texts, templates). Returns the rewrite;
   // nothing is sent or saved here, the person still reviews it and taps Send / Save.
+  app.get(
+    "/api/admin/ai/health",
+    requireAdmin("settings"),
+    route(async (req, res) => {
+      res.json({ ok: true, ...(await aiKeyHealth(req.query.force === "1")) });
+    }),
+  );
   app.post(
     "/api/admin/ai/improve-text",
     requireAdmin(),
@@ -32541,6 +32559,63 @@ export function __testSetAssistantApi(api: unknown): void {
   assistantClient = api as Pick<Anthropic, "beta"> | null;
 }
 
+// ── AI key health (Settings + clear errors) ──
+// One key (ANTHROPIC_API_KEY) powers Improve with AI and the affiliate Help assistant. A revoked key used to
+// fail as a generic "not available"; now it's detected (401), named in the error, shown in Settings and
+// super admins get one bell a day while it stays broken.
+
+type AiKeyStatus = "ok" | "invalid" | "missing" | "error";
+let aiHealthCache: { status: AiKeyStatus; at: number } | null = null;
+
+/** Anthropic error → our status. Pure. */
+export function aiKeyStatusFromError(e: unknown): AiKeyStatus {
+  const st = Number((e as { status?: unknown })?.status);
+  if (st === 401 || st === 403) return "invalid";
+  if (e instanceof HttpError && e.message === "errors.assistantNotConfigured") return "missing";
+  return "error";
+}
+
+/** A dead key: remember it and tell super admins (once a day, sandbox-safe). Never throws. */
+async function noteAiKeyBroken(status: AiKeyStatus): Promise<void> {
+  aiHealthCache = { status, at: Date.now() };
+  if (status !== "invalid" && status !== "missing") return;
+  try {
+    const last = Number((await readSetting("ai_key_alert_at")) || 0);
+    if (Date.now() - last < 24 * 3600_000) return;
+    await writeSetting("ai_key_alert_at", String(Date.now()));
+    const [admins] = await pool.query<RowDataPacket[]>(`SELECT id, email, preferred_language FROM admins WHERE role = 'super_admin' AND status = 'active'`);
+    for (const a of admins) {
+      if (notifySandbox() && !isSandboxSafeEmail(a.email)) continue;
+      const l = asLang(a.preferred_language);
+      const nid = await insertAdminInAppNotification({
+        adminId: Number(a.id),
+        adminEmail: String(a.email),
+        eventKey: "ai_key_alert",
+        title: tr(l, "AI key isn't working: Improve with AI and the affiliate Help assistant are down", "La clave de IA no funciona: Mejorar con IA y el asistente de ayuda de afiliados están caídos"),
+        body: tr(l, "Replace ANTHROPIC_API_KEY in Vercel (Production) and redeploy. Settings → AI shows the status.", "Cambie ANTHROPIC_API_KEY en Vercel (Production) y vuelva a desplegar. Configuración → IA muestra el estado."),
+        linkUrl: "/admin/settings#ai-health",
+      });
+      if (nid) await publishAdminBellRealtime(Number(a.id), { notification_id: nid, event_key: "ai_key_alert" });
+    }
+  } catch (e: any) {
+    console.warn("[ai-health] alert failed", e?.message ?? e);
+  }
+}
+
+/** Is the key working? One free models call, cached an hour per instance (force = staff "Check now"). */
+async function aiKeyHealth(force = false): Promise<{ status: AiKeyStatus; checked_at: string }> {
+  if (!force && aiHealthCache && Date.now() - aiHealthCache.at < 3600_000) return { status: aiHealthCache.status, checked_at: new Date(aiHealthCache.at).toISOString() };
+  let status: AiKeyStatus = "ok";
+  try {
+    await (assistantApi() as unknown as Anthropic).models.list({ limit: 1 });
+  } catch (e) {
+    status = aiKeyStatusFromError(e);
+  }
+  if (status === "ok") aiHealthCache = { status, at: Date.now() };
+  else await noteAiKeyBroken(status);
+  return { status, checked_at: new Date(aiHealthCache?.at ?? Date.now()).toISOString() };
+}
+
 // ── Improve with AI (staff composers): rewrite a draft, never invent facts ─────
 
 export const AI_IMPROVE_KINDS = ["sms", "email", "note", "template"] as const;
@@ -32614,8 +32689,18 @@ export async function aiImproveText(text: string, kind: AiImproveKind): Promise<
       .replace(/^["“](.*)["”]$/s, "$1")
       .replace(/\s*—\s*/g, ", ");
   } catch (e) {
-    if (e instanceof HttpError) throw e;
+    if (e instanceof HttpError) {
+      if (e.message === "errors.assistantNotConfigured") {
+        await noteAiKeyBroken("missing");
+        throw new HttpError(503, "errors.aiKeyMissing");
+      }
+      throw e;
+    }
     console.error("[ai-improve]", (e as Error)?.message ?? e);
+    if (aiKeyStatusFromError(e) === "invalid") {
+      await noteAiKeyBroken("invalid");
+      throw new HttpError(503, "errors.aiKeyInvalid");
+    }
     throw new HttpError(503, "errors.aiUnavailable");
   }
   if (!out) throw new HttpError(422, "errors.aiRewriteFailed");
@@ -32769,6 +32854,8 @@ export async function askAffiliateAssistant(opts: {
       "[affiliate-assistant] request failed:",
       (e as Error)?.message ?? e,
     );
+    // Affiliates keep the friendly message; staff hear about a dead key.
+    if (aiKeyStatusFromError(e) === "invalid") await noteAiKeyBroken("invalid");
     throw new HttpError(502, "errors.assistantUnavailable");
   }
   if (reply.includes(ASSISTANT_HANDOFF)) handoff = true;
@@ -43364,15 +43451,40 @@ function buildApp(): Express {
     const score = cityIntelScore(intel, contactRows);
     // Partners only see the city sheet once staff have verified it.
     const showIntel = !sc.partnerId || Boolean(intel.intel_verified_at);
+    const me = sc.partnerId ? null : portalUser(res);
+    // Documents are internal (staff + City Pipeline role), never shown to partners.
+    const [docs] = sc.partnerId
+      ? [[] as RowDataPacket[]]
+      : await pool.query<RowDataPacket[]>(
+          `SELECT d.*, CONCAT_WS(' ', ad.first_name, ad.last_name) AS by_name FROM city_documents d LEFT JOIN admins ad ON ad.id = d.uploaded_by_admin_id WHERE d.city_id = ? ORDER BY d.created_at DESC, d.id DESC LIMIT 300`,
+          [id],
+        );
     return {
+      can_manage: me ? adminCan(me.role, "approvals") : false,
+      documents: docs.map((d) => cityDocOut(d, me)),
       city: cityRow(r, cpToday()),
       stage_dates: reachedAt,
       intel: showIntel ? intel : null,
       contacts: showIntel ? contactRows : [],
       score: showIntel ? score : null,
-      activities: acts.map((a) => ({ id: Number(a.id), occurred_on: scDateKey(a.occurred_on), activity_type: String(a.activity_type), contact_name: a.contact_name, summary: String(a.summary), next_step: a.next_step, follow_up_on: a.follow_up_on ? scDateKey(a.follow_up_on) : null, link_url: a.link_url, by_name: a.by_name ? String(a.by_name).trim() : null, mine: sc.partnerId ? Number(a.city_partner_id) === sc.partnerId : true })),
+      activities: acts.map((a) => ({ id: Number(a.id), occurred_on: scDateKey(a.occurred_on), activity_type: String(a.activity_type), contact_name: a.contact_name, summary: String(a.summary), next_step: a.next_step, follow_up_on: a.follow_up_on ? scDateKey(a.follow_up_on) : null, link_url: a.link_url, by_name: a.by_name ? String(a.by_name).trim() : null, mine: sc.partnerId ? Number(a.city_partner_id) === sc.partnerId : me?.role === "city_pipeline" ? Number(a.admin_id) === me.id : true })),
     };
   };
+  const cityDocOut = (d: RowDataPacket, me: PortalAuthUser | null) => ({
+    id: Number(d.id),
+    doc_type: String(d.doc_type),
+    title: String(d.title),
+    round_label: d.round_label ? String(d.round_label) : null,
+    submitted_at: isoDate(d.submitted_at),
+    notes: d.notes ? String(d.notes) : null,
+    file_name: String(d.file_name),
+    content_type: String(d.content_type),
+    size_bytes: Number(d.size_bytes),
+    uploaded_at: isoDate(d.created_at),
+    by_name: d.by_name ? String(d.by_name).trim() : null,
+    // Staff with approvals delete any; the City Pipeline role only its own uploads.
+    can_delete: Boolean(me && (adminCan(me.role, "approvals") || Number(d.uploaded_by_admin_id) === me.id)),
+  });
   const cityPatch = async (res: Response, id: number, b: any) => {
     const sc = await cityAllowed(res, id);
     const [[prevRow]] = (await pool.query<RowDataPacket[]>(`SELECT pipeline_stage FROM service_cities WHERE id = ?`, [id])) as unknown as [RowDataPacket[]];
@@ -43433,9 +43545,15 @@ function buildApp(): Express {
   };
   const cityDeleteActivity = async (res: Response, cityId: number, actId: number) => {
     const sc = await cityAllowed(res, cityId);
+    // City Pipeline-only staff delete only what they logged themselves.
+    const ownOnly = !sc.partnerId && portalUser(res).role === "city_pipeline";
     const [r] = await pool.execute<ResultSetHeader>(
-      sc.partnerId ? `DELETE FROM city_activities WHERE id = ? AND city_id = ? AND city_partner_id = ?` : `DELETE FROM city_activities WHERE id = ? AND city_id = ?`,
-      sc.partnerId ? [actId, cityId, sc.partnerId] : [actId, cityId],
+      sc.partnerId
+        ? `DELETE FROM city_activities WHERE id = ? AND city_id = ? AND city_partner_id = ?`
+        : ownOnly
+          ? `DELETE FROM city_activities WHERE id = ? AND city_id = ? AND admin_id = ?`
+          : `DELETE FROM city_activities WHERE id = ? AND city_id = ?`,
+      sc.partnerId ? [actId, cityId, sc.partnerId] : ownOnly ? [actId, cityId, portalUser(res).id] : [actId, cityId],
     );
     if (!r.affectedRows) throw new HttpError(404, "errors.notFound");
   };
@@ -43456,7 +43574,7 @@ function buildApp(): Express {
     next();
   };
   for (const [base, guard] of [
-    ["/api/admin/city-pipeline", [requireAdmin("approvals"), asAdminCity]],
+    ["/api/admin/city-pipeline", [requireAdmin("cities.read"), asAdminCity]],
     ["/api/city/cities", [requirePortal("city"), asPartnerCity]],
   ] as const) {
     app.get(base, ...guard, route(async (req, res) => res.json({ ok: true, ...(await cityList(res, req.query as Record<string, unknown>)) })));
@@ -43501,6 +43619,8 @@ function buildApp(): Express {
       }));
     }
     app.patch(`${base}/:id`, ...guard, route(async (req, res) => {
+      // Stage, partners and city fields: staff with approvals only (not the City Pipeline-only role).
+      if (res.locals.cityActor === "admin" && !adminCan(portalUser(res).role, "approvals")) throw new HttpError(403, "errors.forbidden");
       await cityPatch(res, parseId(req.params.id), req.body || {});
       res.json({ ok: true, ...(await cityDetail(res, parseId(req.params.id))) });
     }));
@@ -43513,6 +43633,107 @@ function buildApp(): Express {
       res.json({ ok: true, ...(await cityDetail(res, parseId(req.params.id))) });
     }));
   }
+// ── City documents (plans submitted to the city, applications, comments, approvals) ──
+  // Private Blob, like contractor documents: upload-token → the browser uploads straight to storage
+  // (no 4.5 MB function limit) → register. Upload time is recorded automatically; each upload / delete
+  // also lands in the Activity log.
+  const CITY_DOC_TYPES = ["plans", "application", "city_comments", "approval", "other"] as const;
+  const cityDocCity = async (id: number) => {
+    const [[c]] = (await pool.query<RowDataPacket[]>(`SELECT id, name FROM service_cities WHERE id = ?`, [id])) as unknown as [RowDataPacket[]];
+    if (!c) throw new HttpError(404, "errors.notFound");
+    return c;
+  };
+  app.post(
+    "/api/admin/city-pipeline/:id/documents/upload-token",
+    requireAdmin("cities.read"),
+    route(async (req, res) => {
+      const city = await cityDocCity(parseId(req.params.id));
+      const contentType = String(req.body?.content_type || "").toLowerCase().trim();
+      const ext = CPQ_MIME_EXT[contentType];
+      if (!ext) throw new HttpError(400, "validation.documentFile");
+      const size = Number(req.body?.size_bytes);
+      if (!Number.isInteger(size) || size <= 0 || size > CPQ_DOC_MAX_BYTES) throw new HttpError(400, "validation.documentTooLarge");
+      const pathname = `city-docs/${city.id}/${Date.now()}-${crypto.randomBytes(8).toString("hex")}.${ext}`;
+      const clientToken = await generateClientTokenFromReadWriteToken({
+        token: cpqPrivateBlobToken(),
+        pathname,
+        allowedContentTypes: [contentType],
+        maximumSizeInBytes: CPQ_DOC_MAX_BYTES,
+        validUntil: Date.now() + CPQ_UPLOAD_TOKEN_TTL_MS,
+        addRandomSuffix: false,
+        allowOverwrite: false,
+      });
+      res.json({ ok: true, client_token: clientToken, pathname });
+    }),
+  );
+  app.post(
+    "/api/admin/city-pipeline/:id/documents",
+    requireAdmin("cities.read"),
+    route(async (req, res) => {
+      const city = await cityDocCity(parseId(req.params.id));
+      const b = req.body || {};
+      const pathname = String(b.pathname || "");
+      const ext = pathname.split(".").pop() || "";
+      if (!pathname.startsWith(`city-docs/${city.id}/`) || pathname.length > 500 || !/^[A-Za-z0-9/_.-]+$/.test(pathname) || pathname.includes(".."))
+        throw new HttpError(400, "validation.documentFile");
+      const docType = (CITY_DOC_TYPES as readonly string[]).includes(String(b.doc_type)) ? String(b.doc_type) : "other";
+      const fileName = String(b.file_name || "").replace(/[\u0000-\u001f\u007f"\\/]/g, "").trim().slice(0, 255) || pathname.split("/").pop()!;
+      const title = String(b.title || "").trim().slice(0, 200) || fileName;
+      const submittedAt = b.submitted_at ? asDate(b.submitted_at) : null;
+      if (b.submitted_at && !submittedAt) throw new HttpError(400, "validation.invalidField");
+      let meta: Awaited<ReturnType<typeof headBlob>>;
+      try {
+        meta = await headBlob(pathname, { token: cpqPrivateBlobToken() });
+      } catch {
+        throw new HttpError(400, "validation.documentFile");
+      }
+      // The bytes must really be what the extension says (PDF / image), else the file is dropped.
+      const sniff = await readPrivateBlobHead(pathname);
+      const kind = sniff ? detectCpqDocType(sniff) : null;
+      if (!kind || kind.ext !== ext || meta.size <= 0 || meta.size > CPQ_DOC_MAX_BYTES) {
+        await deletePrivateBlobs([pathname]);
+        throw new HttpError(400, "validation.documentFile");
+      }
+      const me = portalUser(res).id;
+      const roundLabel = String(b.round_label || "").trim().slice(0, 60) || null;
+      await pool.execute(
+        `INSERT INTO city_documents (city_id, doc_type, title, round_label, submitted_at, notes, blob_pathname, file_name, content_type, size_bytes, uploaded_by_admin_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [city.id, docType, title, roundLabel, submittedAt, String(b.notes || "").trim().slice(0, 1000) || null, pathname, fileName, kind.mime, meta.size, me],
+      );
+      await pool.execute(
+        `INSERT INTO city_activities (city_id, admin_id, occurred_on, activity_type, summary) VALUES (?, ?, ?, ?, ?)`,
+        [city.id, me, cpToday(), docType === "plans" ? "plan_submission" : "other", `Document uploaded: ${title}${roundLabel ? ` (${roundLabel})` : ""}`.slice(0, 1000)],
+      );
+      res.status(201).json({ ok: true, ...(await cityDetail(res, city.id)) });
+    }),
+  );
+  app.get(
+    "/api/admin/city-pipeline/:id/documents/:docId/file",
+    requireAdmin("cities.read"),
+    route(async (req, res) => {
+      const [[d]] = (await pool.query<RowDataPacket[]>(`SELECT blob_pathname FROM city_documents WHERE id = ? AND city_id = ?`, [parseId(req.params.docId), parseId(req.params.id)])) as unknown as [RowDataPacket[]];
+      if (!d) throw new HttpError(404, "errors.notFound");
+      await redirectToPrivateBlob(res, String(d.blob_pathname));
+    }),
+  );
+  app.delete(
+    "/api/admin/city-pipeline/:id/documents/:docId",
+    requireAdmin("cities.read"),
+    route(async (req, res) => {
+      const cityId = parseId(req.params.id);
+      const me = portalUser(res);
+      const [[d]] = (await pool.query<RowDataPacket[]>(`SELECT * FROM city_documents WHERE id = ? AND city_id = ?`, [parseId(req.params.docId), cityId])) as unknown as [RowDataPacket[]];
+      if (!d) throw new HttpError(404, "errors.notFound");
+      if (!adminCan(me.role, "approvals") && Number(d.uploaded_by_admin_id) !== me.id) throw new HttpError(403, "errors.forbidden");
+      await pool.execute(`DELETE FROM city_documents WHERE id = ?`, [d.id]);
+      await deletePrivateBlobs([String(d.blob_pathname)]);
+      await pool.execute(
+        `INSERT INTO city_activities (city_id, admin_id, occurred_on, activity_type, summary) VALUES (?, ?, ?, 'other', ?)`,
+        [cityId, me.id, cpToday(), `Document deleted: ${String(d.title)}`.slice(0, 1000)],
+      );
+      res.json({ ok: true, ...(await cityDetail(res, cityId)) });
+    }),
+  );
   // Staff only: add a city to the pipeline, keep the city sheet, verify it.
   app.post(
     "/api/admin/city-pipeline",
