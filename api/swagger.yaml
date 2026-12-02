@@ -968,6 +968,7 @@ paths:
         - { name: docId, in: path, required: true, schema: { type: integer } }
       responses:
         "302": { description: "Redirect" }
+  /api/admin/city-pipeline/{id}/documents/{docId}:
     delete:
       summary: "Delete a city document"
       tags: [portal-admin]
