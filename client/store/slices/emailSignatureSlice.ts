@@ -44,20 +44,21 @@ const slice = createSlice({
       b.addCase(t.pending, (s) => {
         s.busy = true;
         s.error = null;
-      })
-        .addCase(t.fulfilled, (s) => {
-          s.busy = false;
-        })
-        .addCase(t.rejected, (s, a) => {
-          s.busy = false;
-          s.error = a.payload || "errors.server";
-        });
+      }).addCase(t.rejected, (s, a) => {
+        s.busy = false;
+        s.error = a.payload || "errors.server";
+      });
     }
-    b.addCase(fetchCompanySignature.fulfilled, (s, a) => {
-      s.company = a.payload.company;
-    }).addCase(saveCompanySignature.fulfilled, (s, a) => {
-      s.company = a.payload.company;
-    });
+    b.addCase(saveSignature.fulfilled, (s) => {
+      s.busy = false;
+    })
+      .addCase(saveCompanySignature.fulfilled, (s, a) => {
+        s.busy = false;
+        s.company = a.payload.company;
+      })
+      .addCase(fetchCompanySignature.fulfilled, (s, a) => {
+        s.company = a.payload.company;
+      });
   },
 });
 export default slice.reducer;
