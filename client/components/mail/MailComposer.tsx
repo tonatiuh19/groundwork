@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import type { EmailSignatureVariant } from "@shared/api";
 import ComposerSignatureBar from "@/components/signature/ComposerSignatureBar";
 import { Check, Forward, Paperclip, Reply, ReplyAll, Send, Trash2, X } from "lucide-react";
-import type { Mailbox, MailDraft, MailDraftMode, MailMessage, MailSendBody } from "@shared/api";
+import type { Mailbox, MailDraft, MailDraftMode, MailMessage, MailOutAttachment, MailSendBody } from "@shared/api";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { clearMailErrors, discardMailDraft, saveMailDraft, sendMail } from "@/store/slices/mailSlice";
+import { clearMailErrors, discardMailDraft, saveMailDraft, sendMail, uploadMailAttachment } from "@/store/slices/mailSlice";
 import { BusyButton, ErrorNote } from "@/components/portal/kit";
 import { SideDrawer } from "@/components/portal/SideDrawer";
 import RichEditor from "./RichEditor";
@@ -26,10 +26,17 @@ export type ComposeMode = {
   draft?: MailDraft | null;
 };
 
-const MAX_BYTES = 3 * 1024 * 1024;
+/** Attached files per email (matches the server); bigger sets can go as secure download links. */
+const MAX_BYTES = 35 * 1024 * 1024;
+/** One file (attached or as a link). */
+const MAX_FILE_BYTES = 150 * 1024 * 1024;
 const AUTOSAVE_MS = 2500;
-type FileItem = { name: string; content_type: string; base64: string; size: number };
+type FileItem = MailOutAttachment & { size: number; uploading?: boolean };
 const sizeOf = (b64: string) => Math.floor((b64.length * 3) / 4);
+const outFiles = (files: FileItem[], asLink: boolean): MailOutAttachment[] =>
+  files
+    .filter((f) => !f.uploading)
+    .map(({ name, content_type, base64, pathname, size }) => (pathname ? { name, content_type, pathname, size, as_link: asLink } : { name, content_type, base64 }));
 const plainText = (h: string) => h.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
 const prefixed = (prefix: "RE" | "FW", s: string) => (new RegExp(`^${prefix}:`, "i").test(s) ? s : `${prefix}: ${s}`);
 
@@ -66,6 +73,8 @@ export default function MailComposer({
   const [initialHtml, setInitialHtml] = useState("");
   const [files, setFiles] = useState<FileItem[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
+  /** Over the attach limit: send uploaded files as secure download links instead. */
+  const [asLink, setAsLink] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [draftId, setDraftId] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
@@ -97,12 +106,14 @@ export default function MailComposer({
       setSubject(d.subject);
       setInitialHtml(d.html);
       setHtml(d.html);
-      setFiles(d.attachments.map((a) => ({ ...a, size: sizeOf(a.base64) })));
+      setFiles(d.attachments.map((a) => ({ ...a, size: a.pathname ? Number(a.size) || 0 : sizeOf(a.base64 || "") })));
+      setAsLink(d.attachments.some((a) => a.as_link));
       return;
     }
     setInitialHtml("");
     setHtml("");
     setFiles([]);
+    setAsLink(false);
     const base = mode.subject || "";
     if (mode.kind === "new") {
       setTo(mode.to ?? []);
@@ -132,6 +143,10 @@ export default function MailComposer({
   /** For {{first_name}} in templates: who the email is going to. */
   const recipientName = String(mode?.message?.direction === "inbound" ? mode?.message?.from_name || "" : "").trim();
   const total = files.reduce((n, f) => n + f.size, 0);
+  const uploading = files.some((f) => f.uploading);
+  // Legacy base64 files can't become links; only uploaded ones can.
+  const overLimit = total > MAX_BYTES;
+  const blocked = uploading || (overLimit && !asLink);
   const empty = !plainText(html);
   const hasContent = !empty || to.length > 0 || (kind === "new" && subject.trim().length > 0) || files.length > 0;
 
@@ -148,7 +163,7 @@ export default function MailComposer({
         cc: showCc ? cc : [],
         subject,
         html,
-        attachments: files.map(({ name, content_type, base64 }) => ({ name, content_type, base64 })),
+        attachments: outFiles(files, asLink),
       }),
     );
     if (saveMailDraft.fulfilled.match(r)) {
@@ -159,7 +174,7 @@ export default function MailComposer({
     }
     setSaveState("idle");
     return null;
-  }, [box, hasContent, dispatch, draftId, kind, sourceId, to, cc, showCc, subject, html, files]);
+  }, [box, hasContent, dispatch, draftId, kind, sourceId, to, cc, showCc, subject, html, files, asLink]);
 
   // Autosave a moment after the last change.
   useEffect(() => {
@@ -184,25 +199,27 @@ export default function MailComposer({
   };
 
   const addFiles = async (list: FileList | null) => {
-    if (!list) return;
+    if (!list || !box) return;
     setFileError(null);
-    const next = [...files];
-    for (const f of Array.from(list)) {
-      if (next.reduce((n, x) => n + x.size, 0) + f.size > MAX_BYTES) {
-        setFileError(t("mail.attachTooBig"));
-        break;
-      }
-      const base64 = await new Promise<string>((ok, fail) => {
-        const r = new FileReader();
-        r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ""));
-        r.onerror = () => fail(r.error);
-        r.readAsDataURL(f);
-      });
-      next.push({ name: f.name, content_type: f.type || "application/octet-stream", base64, size: f.size });
-    }
-    setFiles(next);
-    setDirty(true);
+    const picked = Array.from(list);
     if (fileRef.current) fileRef.current.value = "";
+    for (const f of picked) {
+      if (f.size > MAX_FILE_BYTES) {
+        setFileError(t("mail.fileTooBig", { name: f.name }));
+        continue;
+      }
+      const key = `${Date.now()}-${Math.random()}`;
+      const item: FileItem = { name: f.name, content_type: f.type || "application/octet-stream", size: f.size, uploading: true, pathname: key };
+      setFiles((cur) => [...cur, item]);
+      const r = await dispatch(uploadMailAttachment({ mailbox_id: box.id, file: f }));
+      if (uploadMailAttachment.fulfilled.match(r)) {
+        setFiles((cur) => cur.map((x) => (x.pathname === key ? { ...x, pathname: r.payload.pathname, uploading: false } : x)));
+        setDirty(true);
+      } else {
+        setFiles((cur) => cur.filter((x) => x.pathname !== key));
+        setFileError(t("mail.uploadFailed", { name: f.name }));
+      }
+    }
   };
 
   const send = async () => {
@@ -217,7 +234,7 @@ export default function MailComposer({
       reply_all: kind === "replyAll",
       forward_message_id: kind === "forward" ? sourceId : null,
       draft_id: draftId,
-      attachments: files.map(({ name, content_type, base64 }) => ({ name, content_type, base64 })),
+      attachments: outFiles(files, asLink),
       ...(sigChoice ? { signature: sigChoice } : {}),
     };
     // A reply goes back to the sender unless staff changed the recipients.
@@ -293,7 +310,7 @@ export default function MailComposer({
               label={t("mail.send")}
               busyLabel={t("mail.sending")}
               busy={sending}
-              disabled={!box || empty || (needsTo && !to.length) || (kind === "new" && !subject.trim())}
+              disabled={!box || empty || blocked || (needsTo && !to.length) || (kind === "new" && !subject.trim())}
               onClick={() => void send()}
             />
           </div>
@@ -338,7 +355,7 @@ export default function MailComposer({
           <ul className="gw-mail-files">
             {files.map((f, i) => (
               <li key={`${f.name}-${i}`}>
-                <Paperclip size={13} aria-hidden /> <span>{f.name}</span> <small>{formatBytes(f.size)}</small>
+                <Paperclip size={13} aria-hidden /> <span>{f.name}</span> <small>{f.uploading ? t("mail.uploading") : formatBytes(f.size)}</small>
                 <button
                   type="button"
                   aria-label={t("picker.remove", { name: f.name })}
@@ -353,7 +370,25 @@ export default function MailComposer({
             ))}
           </ul>
         ) : null}
-        {total > 0 ? <p className="pf-hint">{t("mail.attachTotal", { size: formatBytes(total) })}</p> : null}
+        {total > 0 ? <p className="pf-hint">{t(asLink ? "mail.linkTotal" : "mail.attachTotal", { size: formatBytes(total) })}</p> : null}
+        {overLimit || asLink ? (
+          <div className={`gw-mail-linkmode${overLimit && !asLink ? " gw-mail-linkmode--warn" : ""}`} role="status">
+            {overLimit && !asLink ? <p>{t("mail.overLimit", { size: formatBytes(MAX_BYTES) })}</p> : null}
+            <label className="gw-mail-linkmode__toggle">
+              <input
+                type="checkbox"
+                checked={asLink}
+                disabled={sending || files.some((f) => !f.pathname)}
+                onChange={(e) => {
+                  setAsLink(e.target.checked);
+                  setDirty(true);
+                }}
+              />
+              <span>{t("mail.sendAsLink")}</span>
+            </label>
+            <p className="pf-hint">{t("mail.sendAsLinkHint")}</p>
+          </div>
+        ) : null}
         <ErrorNote error={fileError} />
         {box ? <ComposerSignatureBar mailboxId={box.id} personal={box.kind === "personal"} mode={isReply || kind === "forward" ? "reply" : "new"} to={to} value={sigChoice} onChange={setSigChoice} /> : null}
       </div>

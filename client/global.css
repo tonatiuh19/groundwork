@@ -14302,6 +14302,20 @@ a.gw-appt-item__meta {
   align-items: center;
   gap: 0.5rem;
 }
+/* Over the attach limit: offer secure download links. */
+.gw-mail-linkmode {
+  display: grid;
+  gap: 6px;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-border, #e8dfc8);
+  border-radius: 12px;
+  background: var(--pf-surface-2, #fbf8f1);
+}
+.gw-mail-linkmode--warn { border-color: #e0b44a; background: #fff8e6; }
+.gw-mail-linkmode p { margin: 0; overflow-wrap: anywhere; }
+.gw-mail-linkmode__toggle { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; cursor: pointer; }
+.gw-mail-linkmode__toggle input { margin-top: 3px; flex: none; }
 .gw-mail-files {
   list-style: none;
   margin: 0;

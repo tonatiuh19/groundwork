@@ -2,6 +2,8 @@
 
 import type { ContractorApplicationStatus } from "./contractorApplication";
 
+/** A composer attachment: uploaded file (pathname, as_link = send as download link) or legacy base64. */
+export type MailOutAttachment = { name: string; content_type: string; base64?: string; pathname?: string; size?: number; as_link?: boolean };
 export type AdminRole =
   | "super_admin"
   | "admin"
@@ -2371,7 +2373,7 @@ export interface MailSendBody {
   forward_message_id?: number | null;
   /** Draft being sent (removed after sending). */
   draft_id?: number | null;
-  attachments?: Array<{ name: string; content_type: string; base64: string }>;
+  attachments?: MailOutAttachment[];
   /** Signature for this email (omit = the mailbox defaults). */
   signature?: { variant: EmailSignatureVariant; lang: "en" | "es" };
 }
@@ -2386,7 +2388,7 @@ export interface MailDraft {
   cc: string[];
   subject: string;
   html: string;
-  attachments: Array<{ name: string; content_type: string; base64: string }>;
+  attachments: MailOutAttachment[];
   updated_at: string | null;
 }
 export interface MailDraftSaveBody {
@@ -2398,7 +2400,7 @@ export interface MailDraftSaveBody {
   cc: string[];
   subject: string;
   html: string;
-  attachments: Array<{ name: string; content_type: string; base64: string }>;
+  attachments: MailOutAttachment[];
 }
 export interface MailboxSaveBody {
   email?: string;

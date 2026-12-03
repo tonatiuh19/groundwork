@@ -16,11 +16,22 @@ import type {
   MailThread,
   MailThreadsQuery,
 } from "@shared/api";
+import { put as putBlob } from "@vercel/blob/client";
 import { api } from "@/lib/api";
 import { createApiThunk } from "@/lib/portalThunk";
 
 /** Mail section: Microsoft 365 mailboxes connected to the CRM (threads, reading, sending, mailbox admin). */
 
+/** Upload one composer file straight to private storage (no request-size limit); returns its pathname. */
+export const uploadMailAttachment = createApiThunk<{ pathname: string }, { mailbox_id: number; file: File }>(
+  "mail/uploadAttachment",
+  "admin",
+  async ({ mailbox_id, file }) => {
+    const grant = (await api.post("/admin/mail/attachments/upload-token", { mailbox_id, name: file.name, size_bytes: file.size })).data as { client_token: string; pathname: string };
+    await putBlob(grant.pathname, file, { access: "private", token: grant.client_token, contentType: file.type || "application/octet-stream", multipart: file.size > 8 * 1024 * 1024 });
+    return { pathname: grant.pathname };
+  },
+);
 export const fetchMailStatus = createApiThunk<MailStatus, void>(
   "mail/status",
   "admin",

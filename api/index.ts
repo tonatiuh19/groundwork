@@ -3355,6 +3355,15 @@ async function checkBookingPhoneCode(phone: string, code: string): Promise<void>
 }
 
 /** Daily housekeeping (billing cron): 30-day log, expired tokens and codes. */
+/** Daily: expired mail download links (row + file). Uploads left from unsent mail are removed by trimMailUploads. */
+async function trimMailSharedFiles(): Promise<{ mail_files_trimmed: number }> {
+  const [rows] = await pool.query<RowDataPacket[]>(`SELECT id, blob_pathname FROM mail_shared_files WHERE expires_at < NOW() LIMIT 200`);
+  if (!rows.length) return { mail_files_trimmed: 0 };
+  await deletePrivateBlobs(rows.map((r) => String(r.blob_pathname)));
+  await pool.query(`DELETE FROM mail_shared_files WHERE id IN (?)`, [rows.map((r) => r.id)]);
+  return { mail_files_trimmed: rows.length };
+}
+
 async function trimSpamShield(): Promise<{ spam_shield_trimmed: number }> {
   let n = 0;
   for (const sql of [
@@ -33428,7 +33437,7 @@ function registerContractorBillingRoutes(app: Express) {
       ) {
         return res.status(401).json({ error: "errors.unauthorized" });
       }
-      res.json({ ok: true, ...(await runCardExpiryReminders()), ...(await runTrialEndingReminders()), ...(await runAffiliateCardReminders()), ...(await trimSpamShield()) });
+      res.json({ ok: true, ...(await runCardExpiryReminders()), ...(await runTrialEndingReminders()), ...(await runAffiliateCardReminders()), ...(await trimSpamShield()), ...(await trimMailSharedFiles()) });
     } catch (e: any) {
       console.error("[cron.billing-card-expiry] failed:", e?.message ?? e);
       res.status(500).json({ error: "errors.server" });
@@ -35984,14 +35993,115 @@ async function calendarPushSafe(apptId: number): Promise<void> {
 
 // ── Sending ──
 
-type MailAttachmentIn = { name: string; content_type?: string; base64: string };
+/**
+ * An attachment: small legacy ones inline (base64); everything picked in the composer is uploaded first to the
+ * private Blob store (pathname under mail-att/{admin}/), so size never hits the request limit. as_link = too big
+ * to attach: sent as a secure download link instead.
+ */
+type MailAttachmentIn = { name: string; content_type?: string; base64?: string; pathname?: string; size?: number; as_link?: boolean };
 type DryRunMail = { mailbox: string; to: string[]; cc: string[]; subject: string; html: string; reply_to_message_id: number | null; attachments: string[]; at: string };
 const mailDryRuns: DryRunMail[] = [];
 export function __testGetMailDryRuns(): DryRunMail[] {
   return [...mailDryRuns];
 }
 
-const MAIL_MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+/** Attached files per email (Microsoft 365's default send limit). Bigger sets go as download links. */
+const MAIL_MAX_ATTACHMENT_BYTES = 35 * 1024 * 1024;
+/** One file the composer can upload (attached or as a link). */
+const MAIL_MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
+/** Graph takes attachments inline up to ~3 MB; bigger ones go through an upload session. */
+const MAIL_INLINE_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+/** Upload-session chunk: a multiple of 320 KiB, under Graph's 4 MiB per request. */
+const MAIL_UPLOAD_CHUNK_BYTES = 320 * 1024 * 10;
+const MAIL_LINK_DAYS = 30;
+
+/** Byte ranges [start, end] (inclusive) for an upload session. Pure. */
+export function uploadChunkRanges(size: number, chunk = MAIL_UPLOAD_CHUNK_BYTES): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (let start = 0; start < size; start += chunk) out.push([start, Math.min(size, start + chunk) - 1]);
+  return out;
+}
+
+/** Composer uploads live under the sender's own folder; anything else is refused. Pure. */
+export function mailUploadPathOk(pathname: string, adminId: number): boolean {
+  const p = String(pathname || "");
+  return p.startsWith(`mail-att/${adminId}/`) && p.length <= 500 && /^[A-Za-z0-9/_.\-]+$/.test(p) && !p.includes("..");
+}
+
+/** Clean attachment list from a request / draft (max 10; sizes from the client are only hints). */
+function normalizeMailAttachments(raw: unknown, adminId: number | null): MailAttachmentIn[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, 10).map((a: any) => {
+    const item: MailAttachmentIn = {
+      name: String(a?.name || "file").replace(/[\u0000-\u001f\u007f"\\/]/g, "").slice(0, 200) || "file",
+      content_type: String(a?.content_type || "application/octet-stream").slice(0, 120),
+    };
+    if (a?.pathname) {
+      if (!adminId || !mailUploadPathOk(String(a.pathname), adminId)) throw new HttpError(400, "validation.mailAttachmentInvalid");
+      item.pathname = String(a.pathname);
+      item.size = Math.max(0, Math.min(MAIL_MAX_UPLOAD_BYTES, Number(a.size) || 0));
+      item.as_link = a.as_link === true;
+    } else {
+      item.base64 = String(a?.base64 || "").replace(/^data:[^,]*,/, "");
+      item.size = Math.floor((item.base64.length * 3) / 4);
+    }
+    return item;
+  });
+}
+
+async function readPrivateBlobBytes(pathname: string): Promise<Buffer> {
+  const got = await getBlob(pathname, { access: "private", token: cpqPrivateBlobToken(), useCache: false });
+  if (!got || got.statusCode !== 200 || !got.stream) throw new HttpError(400, "validation.mailAttachmentInvalid");
+  const chunks: Buffer[] = [];
+  const reader = got.stream.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
+}
+
+/** Add one file to an Outlook draft: inline when small, else an upload session in 3.2 MB chunks. */
+async function attachToGraphDraft(mailboxEmail: string, draftId: string, a: MailAttachmentIn, bytes: Buffer): Promise<void> {
+  const base = `${gUser(mailboxEmail)}/messages/${encodeURIComponent(draftId)}/attachments`;
+  const contentType = a.content_type || "application/octet-stream";
+  if (bytes.length <= MAIL_INLINE_ATTACHMENT_BYTES) {
+    await graph("POST", base, { "@odata.type": "#microsoft.graph.fileAttachment", name: a.name, contentType, contentBytes: bytes.toString("base64") });
+    return;
+  }
+  const session = await graph("POST", `${base}/createUploadSession`, { AttachmentItem: { attachmentType: "file", name: a.name, size: bytes.length, contentType } });
+  const url = String(session?.uploadUrl || "");
+  if (!url) throw new HttpError(502, "errors.mailSendFailed");
+  for (const [start, end] of uploadChunkRanges(bytes.length)) {
+    // The upload URL is pre-authorized: no Authorization header (Graph rejects one).
+    const r = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Length": String(end - start + 1), "Content-Range": `bytes ${start}-${end}/${bytes.length}` },
+      body: new Uint8Array(bytes.subarray(start, end + 1)),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (!r.ok && r.status !== 202) throw new HttpError(502, "errors.mailSendFailed");
+  }
+}
+
+/** Secure download links (30 days) for files too big to attach; returns the HTML block for the email. */
+async function mailFileLinksBlock(items: MailAttachmentIn[], mailboxId: number, adminId: number | null, lang: Lang): Promise<string> {
+  if (!items.length) return "";
+  const rows: string[] = [];
+  for (const a of items) {
+    const meta = await headBlob(a.pathname!, { token: cpqPrivateBlobToken() }).catch(() => null);
+    if (!meta) throw new HttpError(400, "validation.mailAttachmentInvalid");
+    const token = crypto.randomBytes(24).toString("base64url");
+    await pool.execute(
+      `INSERT INTO mail_shared_files (token_hash, blob_pathname, file_name, content_type, size_bytes, mailbox_id, created_by_admin_id, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW() + INTERVAL ${MAIL_LINK_DAYS} DAY)`,
+      [sha256(token), a.pathname, a.name, a.content_type || "application/octet-stream", meta.size, mailboxId, adminId],
+    );
+    const mb = (meta.size / 1024 / 1024).toFixed(1);
+    rows.push(`<li style="margin:4px 0;"><a href="${escapeHtml(`${APP_URL}/api/public/mail-files/${token}`)}" style="color:#0e2a4a;font-weight:700;">${escapeHtml(a.name)}</a> <span style="color:#5c6570;">(${mb} MB)</span></li>`);
+  }
+  const title = tr(lang, `Files (download links, available for ${MAIL_LINK_DAYS} days)`, `Archivos (enlaces de descarga, disponibles por ${MAIL_LINK_DAYS} días)`);
+  return `<div style="margin:16px 0;padding:12px 14px;border:1px solid #e8dfc8;border-radius:10px;background:#fbf8f1;font-family:Arial,Helvetica,sans-serif;font-size:13px;"><p style="margin:0 0 6px;font-weight:700;color:#0e2a4a;">${escapeHtml(title)}</p><ul style="margin:0;padding-left:18px;">${rows.join("")}</ul></div>`;
+}
 
 function parseRecipients(v: unknown): string[] {
   const list = Array.isArray(v) ? v : String(v || "").split(/[,;\s]+/);
@@ -36035,6 +36145,13 @@ const sigHttps = (v: unknown): string | null => {
   return /^https:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 500 ? s : null;
 };
 
+/** "2717 W Coast Hwy Ste C, Newport Beach, CA 92663" → [street, "Newport Beach, CA 92663"]; else one line. Pure. */
+export function splitAddressLines(address: string): string[] {
+  const s = String(address || "").trim();
+  const m = /^(.*?),\s*([^,]+,\s*[A-Z]{2}\s*\d{5}(?:-\d{4})?)$/.exec(s);
+  return m ? [m[1].trim(), m[2].trim()] : s ? [s] : [];
+}
+
 /** US numbers read like (866) 864-7506; anything else stays as typed. Pure. */
 export function formatSigPhone(v: string | null | undefined): string | null {
   const s = String(v || "").trim();
@@ -36058,7 +36175,8 @@ export function renderEmailSignature(i: SigInput): string {
   // The one number compact / short layouts have room for: mobile first, else the office line.
   const mainPhone = mobile || office;
   const tel = telOf(mainPhone);
-  const L = i.lang === "es" ? { office: "Oficina", mobile: "Móvil" } : { office: "Office", mobile: "Mobile" };
+  // The company line reads "Direct" (Daniel's call); the person's own number is "Mobile".
+  const L = i.lang === "es" ? { office: "Directo", mobile: "Móvil" } : { office: "Direct", mobile: "Mobile" };
   const book = sigHttps(i.bookingUrl);
   const bookLabel = i.lang === "es" ? "Agendar una llamada" : "Book a call";
   const name = `<span style="${font}font-size:16px;font-weight:700;color:${INK};">${e(i.name)}</span>`;
@@ -36076,9 +36194,10 @@ export function renderEmailSignature(i: SigInput): string {
     i.email ? a(`mailto:${i.email}`, i.email) : null,
     sigHttps(i.website) ? a(sigHttps(i.website)!, sigHttps(i.website)!.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "")) : null,
   ]);
+  // Street on the first line, "City, ST ZIP" on the second (same split as the website's Contact page).
   const addressLine =
     i.address && i.variant === "full"
-      ? `<a href="${e(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.address)}`)}" style="${font}font-size:12px;color:${GRAY};text-decoration:none;">${e(i.address)}</a>`
+      ? `<a href="${e(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.address)}`)}" style="${font}font-size:12px;color:${GRAY};text-decoration:none;">${splitAddressLines(i.address).map(e).join("<br>")}</a>`
       : "";
   const contact = [phonesLine, webLine, addressLine].filter(Boolean).join("<br>");
   const socials = (["linkedin", "instagram", "facebook"] as const)
@@ -36321,19 +36440,26 @@ async function sendMailFromMailbox(opts: {
   const variant = sigVariant(opts.signature?.variant, replyTo ? sigDefaults.reply : sigDefaults.new);
   const sigLang: Lang = opts.signature?.lang === "en" || opts.signature?.lang === "es" ? opts.signature.lang : await recipientLang(opts.to.length ? opts.to : replyTo?.from_email ? [String(replyTo.from_email)] : []);
   const sig = await signatureForSend(mb, variant, sigLang);
-  const html = sig ? `${bodyHtml}<br><br>${sig}` : bodyHtml;
-  let total = 0;
-  const attachments = (opts.attachments || []).slice(0, 10).map((a) => {
-    const b64 = String(a.base64 || "").replace(/^data:[^,]*,/, "");
-    total += Math.floor((b64.length * 3) / 4);
-    return {
-      "@odata.type": "#microsoft.graph.fileAttachment",
-      name: String(a.name || "file").slice(0, 200),
-      contentType: String(a.content_type || "application/octet-stream").slice(0, 120),
-      contentBytes: b64,
-    };
-  });
+  // Files too big to attach go in as secure download links, above the signature.
+  const linksHtml = await mailFileLinksBlock(normalizeMailAttachments(opts.attachments || [], opts.adminId).filter((a) => a.as_link && a.pathname), Number(mb.id), opts.adminId, sigLang);
+  const html = `${bodyHtml}${linksHtml}${sig ? `<br><br>${sig}` : ""}`;
+  const all = normalizeMailAttachments(opts.attachments || [], opts.adminId);
+  const linkItems = all.filter((a) => a.as_link && a.pathname);
+  const fileItems = all.filter((a) => !(a.as_link && a.pathname));
+  // Real sizes for uploaded files (the client's are only hints).
+  for (const a of fileItems) {
+    if (!a.pathname) continue;
+    const meta = await headBlob(a.pathname, { token: cpqPrivateBlobToken() }).catch(() => null);
+    if (!meta) throw new HttpError(400, "validation.mailAttachmentInvalid");
+    a.size = meta.size;
+  }
+  const total = fileItems.reduce((n, a) => n + (a.size || 0), 0);
   if (total > MAIL_MAX_ATTACHMENT_BYTES) throw new HttpError(413, "validation.mailAttachmentsTooLarge");
+  // Legacy inline path (old drafts / MCP): small base64 files only, sent in one request like before.
+  const inlineOnly = fileItems.every((a) => !a.pathname) && total <= MAIL_INLINE_ATTACHMENT_BYTES;
+  const attachments = inlineOnly
+    ? fileItems.map((a) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name: a.name, contentType: a.content_type || "application/octet-stream", contentBytes: a.base64 || "" }))
+    : [];
   const rcpt = (list: string[]) => list.map((address) => ({ emailAddress: { address } }));
 
   if (notifySandbox()) {
@@ -36344,7 +36470,7 @@ async function sendMailFromMailbox(opts: {
       subject: subject || String(replyTo?.subject || ""),
       html,
       reply_to_message_id: replyTo ? Number(replyTo.id) : null,
-      attachments: attachments.map((a) => a.name),
+      attachments: all.map((a) => (a.as_link ? `link:${a.name}` : a.name)),
       at: new Date().toISOString(),
     });
     if (mailDryRuns.length > 200) mailDryRuns.shift();
@@ -36359,7 +36485,7 @@ async function sendMailFromMailbox(opts: {
       toRecipients: rcpt(opts.to.length ? opts.to : [String(replyTo?.from_email || "")]),
       ccRecipients: rcpt(opts.cc),
       sentDateTime: new Date().toISOString(),
-      hasAttachments: attachments.length > 0,
+      hasAttachments: fileItems.length > 0,
     });
     const tid = sb?.threadId ?? null;
     if (tid) {
@@ -36369,7 +36495,32 @@ async function sendMailFromMailbox(opts: {
     return { ok: true, dry_run: true, thread_id: tid };
   }
 
-  if (replyTo) {
+  if (!inlineOnly && fileItems.length) {
+    // Big or uploaded files: build an Outlook draft, add each file (upload sessions for big ones), then send.
+    let draftId = "";
+    try {
+      if (replyTo) {
+        const action = opts.forward ? "createForward" : opts.replyAll ? "createReplyAll" : "createReply";
+        const d = await graph("POST", `${gUser(mb.email)}/messages/${encodeURIComponent(String(replyTo.graph_id))}/${action}`, {
+          comment: html,
+          ...(opts.to.length || opts.cc.length ? { message: { ...(opts.to.length ? { toRecipients: rcpt(opts.to) } : {}), ...(opts.cc.length ? { ccRecipients: rcpt(opts.cc) } : {}) } } : {}),
+        });
+        draftId = String(d?.id || "");
+      } else {
+        const d = await graph("POST", `${gUser(mb.email)}/messages`, { subject, body: { contentType: "HTML", content: html }, toRecipients: rcpt(opts.to), ccRecipients: rcpt(opts.cc) });
+        draftId = String(d?.id || "");
+      }
+      if (!draftId) throw new HttpError(502, "errors.mailSendFailed");
+      for (const a of fileItems) await attachToGraphDraft(mb.email, draftId, a, a.pathname ? await readPrivateBlobBytes(a.pathname) : Buffer.from(a.base64 || "", "base64"));
+      await graph("POST", `${gUser(mb.email)}/messages/${encodeURIComponent(draftId)}/send`);
+    } catch (e) {
+      // Never leave a half-built draft behind in their Outlook.
+      if (draftId) await graph("DELETE", `${gUser(mb.email)}/messages/${encodeURIComponent(draftId)}`).catch(() => {});
+      throw e;
+    }
+    // Sent: the uploaded copies of attached files aren't needed anymore (links keep theirs).
+    await deletePrivateBlobs(fileItems.filter((a) => a.pathname).map((a) => a.pathname!));
+  } else if (replyTo) {
     // `comment` keeps the earlier conversation quoted below (a message body would replace it).
     const message: Record<string, unknown> = {
       ...(attachments.length ? { attachments } : {}),
@@ -36425,7 +36576,11 @@ function mapMailDraft(d: RowDataPacket) {
     cc: parseJsonCol(d.cc_json) as string[],
     subject: d.subject ? String(d.subject) : "",
     html: d.html ? String(d.html) : "",
-    attachments: atts.map((a) => ({ name: a.name, content_type: a.content_type || "application/octet-stream", base64: a.base64 })),
+    attachments: atts.map((a) =>
+      a.pathname
+        ? { name: a.name, content_type: a.content_type || "application/octet-stream", pathname: a.pathname, size: Number(a.size) || 0, as_link: a.as_link === true }
+        : { name: a.name, content_type: a.content_type || "application/octet-stream", base64: a.base64 || "" },
+    ),
     updated_at: isoDate(d.updated_at),
   };
 }
@@ -36580,6 +36735,45 @@ function mailGraphErrorKey(e: unknown): string {
 function registerMailRoutes(app: Express) {
   const manage = requireAdmin("mail.manage");
   const anyStaff = requireAdmin();
+
+  // Recipients open "download link" files here: token checked, expiry enforced, 5-minute presigned redirect.
+  app.get(
+    "/api/public/mail-files/:token",
+    route(async (req, res) => {
+      const token = String(req.params.token || "");
+      if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) throw new HttpError(404, "errors.notFound");
+      const [[f]] = (await pool.query<RowDataPacket[]>(
+        `SELECT id, blob_pathname FROM mail_shared_files WHERE token_hash = ? AND expires_at > NOW() LIMIT 1`,
+        [sha256(token)],
+      )) as unknown as [RowDataPacket[]];
+      if (!f) throw new HttpError(404, "errors.mailFileExpired");
+      await pool.execute(`UPDATE mail_shared_files SET download_count = download_count + 1 WHERE id = ?`, [f.id]);
+      return redirectToPrivateBlob(res, String(f.blob_pathname));
+    }),
+  );
+  // Composer files go straight from the browser to private Blob storage (no 4.5 MB request limit).
+  app.post(
+    "/api/admin/mail/attachments/upload-token",
+    anyStaff,
+    route(async (req, res) => {
+      const user = portalUser(res);
+      const { canSend } = await mailboxAccess(user, parseId(String(req.body?.mailbox_id ?? "")));
+      if (!canSend) throw new HttpError(403, "errors.forbidden");
+      const size = Number(req.body?.size_bytes);
+      if (!Number.isInteger(size) || size <= 0 || size > MAIL_MAX_UPLOAD_BYTES) throw new HttpError(400, "validation.mailFileTooLarge");
+      const safe = String(req.body?.name || "file").normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._]+/, "").slice(-80) || "file";
+      const pathname = `mail-att/${user.id}/${Date.now()}-${crypto.randomBytes(8).toString("hex")}/${safe}`;
+      const clientToken = await generateClientTokenFromReadWriteToken({
+        token: cpqPrivateBlobToken(),
+        pathname,
+        maximumSizeInBytes: MAIL_MAX_UPLOAD_BYTES,
+        validUntil: Date.now() + 60 * 60 * 1000,
+        addRandomSuffix: false,
+        allowOverwrite: false,
+      });
+      res.json({ ok: true, client_token: clientToken, pathname });
+    }),
+  );
 
   const accessList = async (mailboxId: number) => {
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -37431,12 +37625,9 @@ function registerMailRoutes(app: Express) {
         if (!src) throw new HttpError(404, "errors.notFound");
       }
       const lenient = (v: unknown) => (Array.isArray(v) ? v : []).map((x) => normalizeEmail(x)).filter(Boolean).slice(0, 50);
-      const atts = (Array.isArray(b.attachments) ? b.attachments : []).slice(0, 10).map((a: any) => ({
-        name: String(a?.name || "file").slice(0, 200),
-        content_type: String(a?.content_type || "application/octet-stream").slice(0, 120),
-        base64: String(a?.base64 || "").replace(/^data:[^,]*,/, ""),
-      }));
-      if (atts.reduce((n: number, a: MailAttachmentIn) => n + Math.floor((a.base64.length * 3) / 4), 0) > MAIL_MAX_ATTACHMENT_BYTES)
+      // Drafts keep uploaded files by reference (pathname); only a few small legacy base64 ones inline.
+      const atts = normalizeMailAttachments(b.attachments, user.id);
+      if (atts.filter((a) => !a.pathname).reduce((n, a) => n + (a.size || 0), 0) > MAIL_INLINE_ATTACHMENT_BYTES)
         throw new HttpError(413, "validation.mailAttachmentsTooLarge");
       const vals = [
         mailbox.id,

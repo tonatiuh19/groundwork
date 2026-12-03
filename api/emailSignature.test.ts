@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanSigFields, formatSigPhone, renderEmailSignature, SIG_DESIGNS, type SigInput } from "./index";
+import { cleanSigFields, formatSigPhone, renderEmailSignature, SIG_DESIGNS, splitAddressLines, type SigInput } from "./index";
 
 /** Email signature rendering (pure): safe output, every design, short vs full, extras only on full. */
 const base: SigInput = {
@@ -56,13 +56,22 @@ describe("phones and address", () => {
     const html = renderEmailSignature(base);
     expect(html).toContain("(866) 864-7506");
     expect(html).toContain("(951) 555-0123");
-    expect(html).toContain(">Office<");
+    expect(html).toContain(">Direct<");
+    expect(html).toContain("2717 W Coast Hwy, Ste C<br>Newport Beach, CA 92663");
     expect(html).toContain(">Mobile<");
     expect(html).toContain("google.com/maps/search");
-    expect(renderEmailSignature({ ...base, lang: "es" })).toContain(">Oficina<");
+    expect(renderEmailSignature({ ...base, lang: "es" })).toContain(">Directo<");
     const short = renderEmailSignature({ ...base, variant: "short" });
     expect(short).not.toContain("Newport Beach");
     expect(short).toContain("(951) 555-0123");
+  });
+});
+
+describe("splitAddressLines", () => {
+  it("puts City, ST ZIP on its own line; anything else stays one line", () => {
+    expect(splitAddressLines("2717 W Coast Hwy Ste C, Newport Beach, CA 92663")).toEqual(["2717 W Coast Hwy Ste C", "Newport Beach, CA 92663"]);
+    expect(splitAddressLines("1 Main St")).toEqual(["1 Main St"]);
+    expect(splitAddressLines("")).toEqual([]);
   });
 });
 

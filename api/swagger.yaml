@@ -4861,6 +4861,33 @@ paths:
       description: "Body { owner: me | mailbox, mailbox_id?, design, fields, lang, company? (super admins) }. Nothing saved. Returns the full and short HTML."
       responses:
         "200": { description: "{ ok, full, short }" }
+  /api/admin/mail/attachments/upload-token:
+    post:
+      tags: [Mail]
+      summary: Private Blob upload token for one composer file (up to 150 MB); the browser uploads it directly
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mailbox_id, size_bytes]
+              properties:
+                mailbox_id: { type: integer }
+                name: { type: string }
+                size_bytes: { type: integer }
+      responses:
+        "200": { description: "{ client_token, pathname } (pathname under mail-att/{admin}/)" }
+        "400": { description: validation.mailFileTooLarge }
+        "403": { description: Cannot send from this mailbox }
+  /api/public/mail-files/{token}:
+    get:
+      tags: [Mail]
+      summary: Secure download link from an email (30 days); redirects to a 5-minute presigned file URL
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "302": { description: Redirect to the file }
+        "404": { description: Unknown or expired link (errors.mailFileExpired) }
   /api/admin/mail/signature:
     post:
       summary: "Composer: the signature this email will use"
