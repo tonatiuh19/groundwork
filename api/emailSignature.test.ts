@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanSigFields, renderEmailSignature, SIG_DESIGNS, type SigInput } from "./index";
+import { cleanSigFields, formatSigPhone, renderEmailSignature, SIG_DESIGNS, type SigInput } from "./index";
 
 /** Email signature rendering (pure): safe output, every design, short vs full, extras only on full. */
 const base: SigInput = {
@@ -8,7 +8,9 @@ const base: SigInput = {
   lang: "en",
   name: "Daniel <b>Carrillo</b>",
   title: "Founder",
-  phone: "(951) 555-0123",
+  phone: "+19515550123",
+  officePhone: "8668647506",
+  address: "2717 W Coast Hwy, Ste C, Newport Beach, CA 92663",
   email: "daniel@example.com",
   website: "https://groundworkcapitalgroup.com",
   photoUrl: "https://cdn.example.com/p.jpg",
@@ -44,6 +46,23 @@ describe("renderEmailSignature", () => {
   });
   it("Spanish button label", () => {
     expect(renderEmailSignature({ ...base, lang: "es" })).toContain("Agendar una llamada");
+  });
+});
+
+describe("phones and address", () => {
+  it("formats US numbers, labels Office / Mobile, links the address to Maps (full only)", () => {
+    expect(formatSigPhone("+13237180001")).toBe("(323) 718-0001");
+    expect(formatSigPhone("+52 55 1234 5678")).toBe("+52 55 1234 5678");
+    const html = renderEmailSignature(base);
+    expect(html).toContain("(866) 864-7506");
+    expect(html).toContain("(951) 555-0123");
+    expect(html).toContain(">Office<");
+    expect(html).toContain(">Mobile<");
+    expect(html).toContain("google.com/maps/search");
+    expect(renderEmailSignature({ ...base, lang: "es" })).toContain(">Oficina<");
+    const short = renderEmailSignature({ ...base, variant: "short" });
+    expect(short).not.toContain("Newport Beach");
+    expect(short).toContain("(951) 555-0123");
   });
 });
 

@@ -2,9 +2,10 @@ import { Link } from "react-router-dom";
 import { Phone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { SITE_PHONE_DISPLAY, SITE_PHONE_TEL } from "@/lib/site";
+import { useCompanyInfo } from "@/hooks/useCompanyInfo";
 
 export default function SiteHeader() {
+  const company = useCompanyInfo();
   const { t } = useTranslation();
 
   return (
@@ -25,14 +26,12 @@ export default function SiteHeader() {
       </nav>
       <div className="header-actions">
         <LanguageSwitcher />
-        <a
-          className="header-phone"
-          href={`tel:${SITE_PHONE_TEL}`}
-          aria-label={SITE_PHONE_DISPLAY}
-        >
-          <Phone size={15} strokeWidth={1.8} aria-hidden />
-          <span className="header-phone-label">{SITE_PHONE_DISPLAY}</span>
-        </a>
+        {company.phone ? (
+          <a className="header-phone" href={`tel:${company.phone_tel}`} aria-label={company.phone}>
+            <Phone size={15} strokeWidth={1.8} aria-hidden />
+            <span className="header-phone-label">{company.phone}</span>
+          </a>
+        ) : null}
       </div>
       {/* Sibling of actions so it can wrap to a full row on narrow screens without clipping. */}
       <Link className="header-portal" to="/client/login">

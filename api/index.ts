@@ -4523,6 +4523,9 @@ const TEST_SETTING_DEFAULTS: Record<string, string> = {
   portal_session_days: "30",
   // Email signatures: no company default / legal / banner unless a test sets one.
   email_signature_company: "",
+  // Company contact details (the production values, so tests read stable copy).
+  office_phone: "(866) 864-7506",
+  office_address: "2717 W Coast Hwy Ste C, Newport Beach, CA 92663",
 };
 const testSettings: Map<string, string | null> | null =
   process.env.VITEST === "true" ? new Map(Object.entries(TEST_SETTING_DEFAULTS)) : null;
@@ -4547,6 +4550,37 @@ async function readSetting(key: string, db: Pool | PoolConnection = pool): Promi
   const value = rows[0]?.setting_value != null ? String(rows[0].setting_value) : null;
   settingCache.set(key, { value, at: Date.now() });
   return value;
+}
+
+// ── Company contact details (Settings, system_settings office_phone / office_address) ──
+// One source for the phone and address in emails, texts, PDFs, signatures and the public site. Templates
+// are sync, so a per-instance copy is refreshed at the start of every request (readSetting's 30 s cache:
+// at most one tiny query per instance per 30 s) and read with companyPhone() / companyAddress().
+// Under Vitest the test settings seed it, so pure template tests read the same copy as requests do.
+let companyInfoCache = { phone: String(testSettings?.get("office_phone") ?? ""), address: String(testSettings?.get("office_address") ?? "") };
+async function refreshCompanyInfo(): Promise<{ phone: string; address: string }> {
+  try {
+    companyInfoCache = {
+      phone: String((await readSetting("office_phone")) || "").trim(),
+      address: String((await readSetting("office_address")) || "").trim(),
+    };
+  } catch (e: any) {
+    console.warn("[company-info] refresh failed", e?.message ?? e);
+  }
+  return companyInfoCache;
+}
+/** Main line as shown to people, e.g. (866) 864-7506 (Settings → office_phone). */
+function companyPhone(): string {
+  return companyInfoCache.phone;
+}
+/** The phone as a tel: link target (+1XXXXXXXXXX for US numbers). */
+function companyPhoneTel(): string {
+  const d = companyInfoCache.phone.replace(/\D/g, "");
+  return d.length === 10 ? `+1${d}` : d ? `+${d}` : "";
+}
+/** Office address (Settings → office_address). */
+function companyAddress(): string {
+  return companyInfoCache.address;
 }
 
 /**
@@ -5612,7 +5646,7 @@ export function tplPartnerEmail(o: PartnerEmailOpts) {
   const p = (s: string, style = "") => `<p style="margin:0 0 14px;font-size:16px;line-height:1.65;color:${BRAND_CHARCOAL};${style}">${e(s)}</p>`;
   const body = `${hero}${p(o.intro)}${facts}${steps}${o.note ? p(o.note, "font-size:14px;color:#5c6470;") : ""}${emailButton(o.cta.url, o.cta.label)}
     <p style="margin:22px 0 0;padding-top:16px;border-top:1px solid rgba(14,42,74,0.08);font-size:14px;line-height:1.6;color:#5c6470;">${e(
-      o.signoff || tr(o.lang, "Questions? Call us at (866) 864-7506 or reply to this email.", "¿Preguntas? Llámanos al (866) 864-7506 o responde a este correo."),
+      o.signoff || tr(o.lang, `Questions? Call us at ${companyPhone()} or reply to this email.`, `¿Preguntas? Llámanos al ${companyPhone()} o responde a este correo.`),
     )}</p>`;
   return {
     subject: o.subject,
@@ -8183,7 +8217,7 @@ export async function buildW9Pdf(
   text("Address_ReadOrder[0].f1_08[0]", input.city_state_zip);
   text(
     "f1_09[0]",
-    "Groundwork Capital Group LLC, 2717 W Coast Hwy Ste C, Newport Beach, CA 92663",
+    `Groundwork Capital Group LLC, ${companyAddress()}`,
   );
   const t = input.tin;
   if (input.tin_type === "ssn") {
@@ -8682,8 +8716,8 @@ async function sendContractorApprovedEmail(c: {
     membership.trial_ends_at
       ? tr(
           lang,
-          `Your platform membership is active: ${membership.trial_days} days free, then ${price}/month starting ${pacificLongDate(new Date(membership.trial_ends_at), "en")}, renewing every month until you cancel. We'll remind you 7 days before the first charge. You can cancel anytime from the portal, by email to info@groundworkcapitalgroup.com or by phone at (866) 864-7506. Terms: ${APP_URL}/terms`,
-          `Tu membresía de la plataforma está activa: ${membership.trial_days} días gratis y luego ${price}/mes a partir del ${pacificLongDate(new Date(membership.trial_ends_at), "es")}, y se renueva cada mes hasta que canceles. Te avisaremos 7 días antes del primer cobro. Puedes cancelar cuando quieras desde el portal, por correo a info@groundworkcapitalgroup.com o por teléfono al (866) 864-7506. Términos: ${APP_URL}/terms`,
+          `Your platform membership is active: ${membership.trial_days} days free, then ${price}/month starting ${pacificLongDate(new Date(membership.trial_ends_at), "en")}, renewing every month until you cancel. We'll remind you 7 days before the first charge. You can cancel anytime from the portal, by email to info@groundworkcapitalgroup.com or by phone at ${companyPhone()}. Terms: ${APP_URL}/terms`,
+          `Tu membresía de la plataforma está activa: ${membership.trial_days} días gratis y luego ${price}/mes a partir del ${pacificLongDate(new Date(membership.trial_ends_at), "es")}, y se renueva cada mes hasta que canceles. Te avisaremos 7 días antes del primer cobro. Puedes cancelar cuando quieras desde el portal, por correo a info@groundworkcapitalgroup.com o por teléfono al ${companyPhone()}. Términos: ${APP_URL}/terms`,
         )
       : membership && price && !membership.in_good_standing
         ? tr(
@@ -28722,7 +28756,7 @@ export async function buildAffiliateFlyerPdf(opts: {
     });
   // Footer
   const foot = pdfSafe(
-    "Groundwork Capital Group · groundworkcapitalgroup.com · (866) 864-7506",
+    `Groundwork Capital Group · groundworkcapitalgroup.com · ${companyPhone()}`,
   );
   page.drawText(foot, {
     x: (W - sans.widthOfTextAtSize(foot, 9)) / 2,
@@ -28758,8 +28792,8 @@ async function sendAffiliateApprovedLink(affiliateId: number): Promise<{ email: 
       ? monthly
         ? tr(
             l,
-            `Your ${billing.trial_days} free days of the platform started today. On ${pacificLongDate(new Date(billing.trial_ends_at), "en")} your membership becomes ${formatUsdCents(monthly)} per month, charged to your card on file, and it renews every month until you cancel. We'll remind you 7 days before. You can cancel anytime in your portal, by email to info@groundworkcapitalgroup.com or by phone at (866) 864-7506.`,
-            `Hoy empezaron tus ${billing.trial_days} días gratis de la plataforma. El ${pacificLongDate(new Date(billing.trial_ends_at), "es")} tu membresía pasa a ${formatUsdCents(monthly)} al mes, cobrados a tu tarjeta registrada, y se renueva cada mes hasta que canceles. Te avisaremos 7 días antes. Puedes cancelar cuando quieras en tu portal, por correo a info@groundworkcapitalgroup.com o por teléfono al (866) 864-7506.`,
+            `Your ${billing.trial_days} free days of the platform started today. On ${pacificLongDate(new Date(billing.trial_ends_at), "en")} your membership becomes ${formatUsdCents(monthly)} per month, charged to your card on file, and it renews every month until you cancel. We'll remind you 7 days before. You can cancel anytime in your portal, by email to info@groundworkcapitalgroup.com or by phone at ${companyPhone()}.`,
+            `Hoy empezaron tus ${billing.trial_days} días gratis de la plataforma. El ${pacificLongDate(new Date(billing.trial_ends_at), "es")} tu membresía pasa a ${formatUsdCents(monthly)} al mes, cobrados a tu tarjeta registrada, y se renueva cada mes hasta que canceles. Te avisaremos 7 días antes. Puedes cancelar cuando quieras en tu portal, por correo a info@groundworkcapitalgroup.com o por teléfono al ${companyPhone()}.`,
           )
         : tr(l, `Your ${billing.trial_days} free days of the platform started today.`, `Hoy empezaron tus ${billing.trial_days} días gratis de la plataforma.`)
       : null;
@@ -35980,7 +36014,12 @@ export type SigInput = {
   lang: Lang;
   name: string;
   title: string | null;
+  /** Mobile / direct line (formatted when it's a US number). */
   phone: string | null;
+  /** Company line, e.g. (866) 864-7506. */
+  officePhone?: string | null;
+  /** Office address (full signatures only), linked to Google Maps. */
+  address?: string | null;
   email: string | null;
   website: string | null;
   photoUrl: string | null;
@@ -35996,6 +36035,15 @@ const sigHttps = (v: unknown): string | null => {
   return /^https:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 500 ? s : null;
 };
 
+/** US numbers read like (866) 864-7506; anything else stays as typed. Pure. */
+export function formatSigPhone(v: string | null | undefined): string | null {
+  const s = String(v || "").trim();
+  if (!s) return null;
+  const d = s.replace(/\D/g, "");
+  const ten = d.length === 11 && d.startsWith("1") ? d.slice(1) : d.length === 10 ? d : null;
+  return ten ? `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}` : s;
+}
+
 /** The signature as email-safe HTML. Pure (unit-tested). */
 export function renderEmailSignature(i: SigInput): string {
   const e = escapeHtml;
@@ -36004,18 +36052,35 @@ export function renderEmailSignature(i: SigInput): string {
   const GRAY = "#5c6570";
   const font = "font-family:Arial,Helvetica,sans-serif;";
   const a = (href: string, text: string, style = "") => `<a href="${e(href)}" style="color:${INK};text-decoration:none;${style}">${e(text)}</a>`;
-  const tel = i.phone ? `tel:${i.phone.replace(/[^\d+]/g, "")}` : null;
+  const telOf = (p: string | null | undefined) => (p ? `tel:${p.replace(/[^\d+]/g, "")}` : null);
+  const mobile = formatSigPhone(i.phone);
+  const office = formatSigPhone(i.officePhone);
+  // The one number compact / short layouts have room for: mobile first, else the office line.
+  const mainPhone = mobile || office;
+  const tel = telOf(mainPhone);
+  const L = i.lang === "es" ? { office: "Oficina", mobile: "Móvil" } : { office: "Office", mobile: "Mobile" };
   const book = sigHttps(i.bookingUrl);
   const bookLabel = i.lang === "es" ? "Agendar una llamada" : "Book a call";
   const name = `<span style="${font}font-size:16px;font-weight:700;color:${INK};">${e(i.name)}</span>`;
   const title = i.title ? `<span style="${font}font-size:13px;font-weight:700;color:${GOLD};">${e(i.title)}</span>` : "";
   const company = `<span style="${font}font-size:12px;color:${GRAY};">Groundwork Capital Group</span>`;
-  const contactBits = [
-    tel ? a(tel, i.phone!) : null,
+  const label = (txt: string) => `<span style="color:${GOLD};font-weight:700;">${e(txt)}</span> `;
+  const sep = ` <span style="color:${GOLD};">&middot;</span> `;
+  const lineOf = (bits: Array<string | null>) => {
+    const b = bits.filter(Boolean) as string[];
+    return b.length ? `<span style="${font}font-size:12px;color:${GRAY};">${b.join(sep)}</span>` : "";
+  };
+  // Phones on one line, email + website on the next, then the office address (Full only, opens Maps).
+  const phonesLine = lineOf([office ? `${label(L.office)}${a(telOf(office)!, office)}` : null, mobile ? `${label(L.mobile)}${a(telOf(mobile)!, mobile)}` : null]);
+  const webLine = lineOf([
     i.email ? a(`mailto:${i.email}`, i.email) : null,
     sigHttps(i.website) ? a(sigHttps(i.website)!, sigHttps(i.website)!.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "")) : null,
-  ].filter(Boolean) as string[];
-  const contact = contactBits.length ? `<span style="${font}font-size:12px;color:${GRAY};">${contactBits.join(` <span style="color:${GOLD};">&middot;</span> `)}</span>` : "";
+  ]);
+  const addressLine =
+    i.address && i.variant === "full"
+      ? `<a href="${e(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.address)}`)}" style="${font}font-size:12px;color:${GRAY};text-decoration:none;">${e(i.address)}</a>`
+      : "";
+  const contact = [phonesLine, webLine, addressLine].filter(Boolean).join("<br>");
   const socials = (["linkedin", "instagram", "facebook"] as const)
     .map((k) => (sigHttps(i.social[k]) ? a(sigHttps(i.social[k])!, k === "linkedin" ? "LinkedIn" : k === "instagram" ? "Instagram" : "Facebook", `font-size:12px;font-weight:700;`) : null))
     .filter(Boolean)
@@ -36042,7 +36107,7 @@ export function renderEmailSignature(i: SigInput): string {
   const wrap = (inner: string) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td>${inner}</td></tr>${extras()}</table>`;
 
   if (i.variant === "short") {
-    const bits = [tel ? a(tel, i.phone!) : null, book ? a(book, bookLabel, `color:${GOLD};font-weight:700;`) : null].filter(Boolean).join(` <span style="color:${GOLD};">&middot;</span> `);
+    const bits = [tel ? a(tel, mainPhone!) : null, book ? a(book, bookLabel, `color:${GOLD};font-weight:700;`) : null].filter(Boolean).join(` <span style="color:${GOLD};">&middot;</span> `);
     return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-left:2px solid ${GOLD};padding-left:10px;">${stack(`<span style="${font}font-size:13px;font-weight:700;color:${INK};">${e(i.name)}</span>${i.title ? `<span style="${font}font-size:12px;color:${GRAY};"> &middot; ${e(i.title)}</span>` : ""}`, bits ? `<span style="${font}font-size:12px;">${bits}</span>` : "")}</td></tr></table>`;
   }
   switch (i.design) {
@@ -36060,7 +36125,7 @@ export function renderEmailSignature(i: SigInput): string {
       );
     case "compact":
       return wrap(
-        `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>${logo ? `<td style="padding-right:10px;vertical-align:middle;">${logo.replace('height="34"', 'height="24"').replace("height:34px", "height:24px")}</td>` : ""}<td style="vertical-align:middle;${font}font-size:13px;color:${GRAY};"><strong style="color:${INK};">${e(i.name)}</strong>${i.title ? ` <span style="color:${GOLD};">|</span> ${e(i.title)}` : ""}${tel ? ` <span style="color:${GOLD};">|</span> ${a(tel, i.phone!)}` : ""}${book ? ` <span style="color:${GOLD};">|</span> ${a(book, bookLabel, `color:${GOLD};font-weight:700;`)}` : ""}</td></tr></table>`,
+        `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>${logo ? `<td style="padding-right:10px;vertical-align:middle;">${logo.replace('height="34"', 'height="24"').replace("height:34px", "height:24px")}</td>` : ""}<td style="vertical-align:middle;${font}font-size:13px;color:${GRAY};"><strong style="color:${INK};">${e(i.name)}</strong>${i.title ? ` <span style="color:${GOLD};">|</span> ${e(i.title)}` : ""}${tel ? ` <span style="color:${GOLD};">|</span> ${a(tel, mainPhone!)}` : ""}${book ? ` <span style="color:${GOLD};">|</span> ${a(book, bookLabel, `color:${GOLD};font-weight:700;`)}` : ""}</td></tr></table>`,
       );
     case "minimal":
       return wrap(`${stack(`<span style="${font}font-size:14px;font-weight:700;color:${INK};">${e(i.name)}</span>`, i.title ? `<span style="${font}font-size:12px;color:${GRAY};">${e(i.title)}</span>` : "", company, contact, socials)}${button}`);
@@ -36074,9 +36139,14 @@ export function renderEmailSignature(i: SigInput): string {
 type SigFields = {
   title_en: string; title_es: string; phone: string; website: string; name: string;
   show_photo: boolean; show_logo: boolean; show_booking: boolean;
+  show_office_phone: boolean; show_mobile: boolean; show_address: boolean;
   linkedin: string; instagram: string; facebook: string;
 };
-type SigCompany = { legal_en: string; legal_es: string; banner_on: boolean; banner_image_url: string; banner_link_url: string; banner_alt: string; default_design: SigDesign | "" };
+type SigCompany = {
+  legal_en: string; legal_es: string; banner_on: boolean; banner_image_url: string; banner_link_url: string; banner_alt: string; default_design: SigDesign | "";
+  /** Company line + office address, shown on every signature that has them switched on. */
+  office_phone: string; office_address: string;
+};
 
 /** Clean a saved fields object (lengths, https-only links, booleans). Pure. */
 export function cleanSigFields(raw: unknown): SigFields {
@@ -36086,6 +36156,7 @@ export function cleanSigFields(raw: unknown): SigFields {
   return {
     title_en: txt("title_en", 100), title_es: txt("title_es", 100), phone: txt("phone", 40), website: url("website"), name: txt("name", 100),
     show_photo: o.show_photo === true, show_logo: o.show_logo !== false, show_booking: o.show_booking !== false,
+    show_office_phone: o.show_office_phone !== false, show_mobile: o.show_mobile !== false, show_address: o.show_address !== false,
     linkedin: url("linkedin"), instagram: url("instagram"), facebook: url("facebook"),
   };
 }
@@ -36096,6 +36167,9 @@ function cleanSigCompany(raw: unknown): SigCompany {
     legal_en: String(o.legal_en ?? "").trim().slice(0, 400), legal_es: String(o.legal_es ?? "").trim().slice(0, 400),
     banner_on: o.banner_on === true, banner_image_url: sigHttps(o.banner_image_url) || "", banner_link_url: sigHttps(o.banner_link_url) || "",
     banner_alt: String(o.banner_alt ?? "").trim().slice(0, 120), default_design: (SIG_DESIGNS as string[]).includes(d) ? (d as SigDesign) : "",
+    // Company contact details live in their own settings (office_phone / office_address), shared with every email.
+    office_phone: String(o.office_phone ?? "").trim().slice(0, 40),
+    office_address: String(o.office_address ?? "").trim().slice(0, 200),
   };
 }
 const sigDesign = (v: unknown): SigDesign => ((SIG_DESIGNS as string[]).includes(String(v)) ? (String(v) as SigDesign) : "classic");
@@ -36115,7 +36189,9 @@ async function sigCompany(): Promise<SigCompany> {
   } catch {
     parsed = null;
   }
-  return cleanSigCompany(parsed);
+  const co = cleanSigCompany(parsed);
+  const info = await refreshCompanyInfo();
+  return { ...co, office_phone: info.phone, office_address: info.address };
 }
 /** Their own booking page when it's on, else the company booking page when it's on. */
 async function sigBookingUrl(adminId: number | null): Promise<string | null> {
@@ -36163,7 +36239,9 @@ async function sigInputFor(
     lang,
     name: name || "Groundwork Capital Group",
     title: (lang === "es" ? f.title_es || f.title_en : f.title_en || f.title_es) || null,
-    phone,
+    phone: f.show_mobile ? phone : null,
+    officePhone: f.show_office_phone ? co.office_phone || null : null,
+    address: f.show_address ? co.office_address || null : null,
     email,
     website: f.website || null,
     photoUrl: f.show_photo ? photo : null,
@@ -37169,7 +37247,15 @@ function registerMailRoutes(app: Express) {
     route(async (req, res) => {
       const co = cleanSigCompany(req.body || {});
       if (co.banner_on && !co.banner_image_url) throw new HttpError(400, "validation.signatureBannerImage");
-      await writeSetting("email_signature_company", JSON.stringify(co));
+      const { office_phone, office_address, ...rest } = co;
+      // The office line and address are company-wide (every email, text, PDF and the site read them):
+      // they can be changed here but never blanked by accident.
+      if (office_phone.replace(/\D/g, "").length < 10) throw new HttpError(400, "validation.officePhoneRequired");
+      if (office_address.length < 8) throw new HttpError(400, "validation.officeAddressRequired");
+      await writeSetting("email_signature_company", JSON.stringify(rest));
+      await writeSetting("office_phone", office_phone);
+      await writeSetting("office_address", office_address);
+      await refreshCompanyInfo();
       res.json({ ok: true, company: await sigCompany() });
     }),
   );
@@ -37851,6 +37937,7 @@ async function renderFlowText(text: string, p: FlowPerson, run: RowDataPacket | 
   const vars: Record<string, string> = {
     first_name: p.first_name || tr(p.lang, "there", "hola"),
     last_name: p.last_name,
+    company_phone: companyPhone(),
     company: p.company || tr(p.lang, "your company", "su empresa"),
     ...p.extra,
   };
@@ -38279,7 +38366,7 @@ async function runReminderFlows(now = new Date()): Promise<{ processed: number; 
 type SeedTouch = { at: number; sms?: [string, string]; email?: { subject: [string, string]; body: [string, string] } };
 type SeedFlow = { system_key: string; name: string; description: string; trigger: string; goal: string | null; finish?: "staff" | "end"; touches: SeedTouch[] };
 
-const GW_SIGN = "{{rep_name}}\nGroundwork Capital Group · (866) 864-7506";
+const GW_SIGN = "{{rep_name}}\nGroundwork Capital Group · {{company_phone}}";
 
 /** Booking link sequence (new homeowners): book a call to walk through the ADU process. */
 const BOOKING_TOUCHES: SeedTouch[] = [
@@ -38309,8 +38396,8 @@ const BOOKING_TOUCHES: SeedTouch[] = [
     email: {
       subject: ["Your ADU questions, answered in one call", "Sus preguntas sobre el ADU, resueltas en una llamada"],
       body: [
-        `Hi {{first_name}},\n\nMost homeowners have the same questions: how much it costs, how long it takes and how the rent pays it back. One call answers all of them for your property.\n\nBook a time here: {{booking_link}}\n\nPrefer to call us? (866) 864-7506.\n\n${GW_SIGN}`,
-        `Hola {{first_name}}:\n\nLa mayoría de los propietarios tienen las mismas preguntas: cuánto cuesta, cuánto tarda y cómo la renta lo paga. Una llamada las responde todas para su propiedad.\n\nReserve un horario aquí: {{booking_link}}\n\n¿Prefiere llamarnos? (866) 864-7506.\n\n${GW_SIGN}`,
+        `Hi {{first_name}},\n\nMost homeowners have the same questions: how much it costs, how long it takes and how the rent pays it back. One call answers all of them for your property.\n\nBook a time here: {{booking_link}}\n\nPrefer to call us? {{company_phone}}.\n\n${GW_SIGN}`,
+        `Hola {{first_name}}:\n\nLa mayoría de los propietarios tienen las mismas preguntas: cuánto cuesta, cuánto tarda y cómo la renta lo paga. Una llamada las responde todas para su propiedad.\n\nReserve un horario aquí: {{booking_link}}\n\n¿Prefiere llamarnos? {{company_phone}}.\n\n${GW_SIGN}`,
       ],
     },
   },
@@ -38352,8 +38439,8 @@ const SEED_FLOWS: SeedFlow[] = [
       {
         at: 72,
         sms: [
-          "Hi {{first_name}}, it's {{rep_name}} from Groundwork. Your affiliate account is still pending. Still needed: {{missing_items}}. Need help? Reply here or call (866) 864-7506. Finish here: {{link}} Reply STOP to opt out.",
-          "Hola {{first_name}}, le habla {{rep_name}} de Groundwork. Su cuenta de afiliado sigue pendiente. Falta: {{missing_items}}. ¿Necesita ayuda? Responda aquí o llame al (866) 864-7506. Termine aquí: {{link}} Responda STOP para no recibir más mensajes.",
+          "Hi {{first_name}}, it's {{rep_name}} from Groundwork. Your affiliate account is still pending. Still needed: {{missing_items}}. Need help? Reply here or call {{company_phone}}. Finish here: {{link}} Reply STOP to opt out.",
+          "Hola {{first_name}}, le habla {{rep_name}} de Groundwork. Su cuenta de afiliado sigue pendiente. Falta: {{missing_items}}. ¿Necesita ayuda? Responda aquí o llame al {{company_phone}}. Termine aquí: {{link}} Responda STOP para no recibir más mensajes.",
         ],
       },
       {
@@ -38361,8 +38448,8 @@ const SEED_FLOWS: SeedFlow[] = [
         email: {
           subject: ["You can't register clients yet", "Todavía no puede registrar clientes"],
           body: [
-            `Hi {{first_name}},\n\nYour Groundwork affiliate account is still not active, which means you can't register clients yet.\n\nStill needed: {{missing_items}}\n\nFinish here, about 5 minutes: {{link}}\n\nQuestions? Reply to this email or call (866) 864-7506.\n\n${GW_SIGN}`,
-            `Hola {{first_name}}:\n\nSu cuenta de afiliado de Groundwork aún no está activa, por lo que todavía no puede registrar clientes.\n\nFalta: {{missing_items}}\n\nTermine aquí, unos 5 minutos: {{link}}\n\n¿Preguntas? Responda este correo o llame al (866) 864-7506.\n\n${GW_SIGN}`,
+            `Hi {{first_name}},\n\nYour Groundwork affiliate account is still not active, which means you can't register clients yet.\n\nStill needed: {{missing_items}}\n\nFinish here, about 5 minutes: {{link}}\n\nQuestions? Reply to this email or call {{company_phone}}.\n\n${GW_SIGN}`,
+            `Hola {{first_name}}:\n\nSu cuenta de afiliado de Groundwork aún no está activa, por lo que todavía no puede registrar clientes.\n\nFalta: {{missing_items}}\n\nTermine aquí, unos 5 minutos: {{link}}\n\n¿Preguntas? Responda este correo o llame al {{company_phone}}.\n\n${GW_SIGN}`,
           ],
         },
       },
@@ -38375,8 +38462,8 @@ const SEED_FLOWS: SeedFlow[] = [
         email: {
           subject: ["Action needed: your affiliate account is on hold", "Acción requerida: su cuenta de afiliado está en espera"],
           body: [
-            `Hi {{first_name}},\n\nYour affiliate account is still on hold.\n\nStill needed: {{missing_items}}\n\nUntil your setup is complete, you can't register clients and referral fees can't be paid. Finish now: {{link}}\n\nIf something is holding you up, call (866) 864-7506.\n\n${GW_SIGN}`,
-            `Hola {{first_name}}:\n\nSu cuenta de afiliado sigue en espera.\n\nFalta: {{missing_items}}\n\nHasta que complete su registro, no puede registrar clientes ni se pueden pagar comisiones. Termine ahora: {{link}}\n\nSi algo lo está deteniendo, llame al (866) 864-7506.\n\n${GW_SIGN}`,
+            `Hi {{first_name}},\n\nYour affiliate account is still on hold.\n\nStill needed: {{missing_items}}\n\nUntil your setup is complete, you can't register clients and referral fees can't be paid. Finish now: {{link}}\n\nIf something is holding you up, call {{company_phone}}.\n\n${GW_SIGN}`,
+            `Hola {{first_name}}:\n\nSu cuenta de afiliado sigue en espera.\n\nFalta: {{missing_items}}\n\nHasta que complete su registro, no puede registrar clientes ni se pueden pagar comisiones. Termine ahora: {{link}}\n\nSi algo lo está deteniendo, llame al {{company_phone}}.\n\n${GW_SIGN}`,
           ],
         },
       },
@@ -38389,8 +38476,8 @@ const SEED_FLOWS: SeedFlow[] = [
         email: {
           subject: ["Last reminder: finish your affiliate setup", "Último recordatorio: termine su registro de afiliado"],
           body: [
-            `Hi {{first_name}},\n\nThis is our last automatic reminder. Your affiliate setup is still missing: {{missing_items}}\n\nIf you still want to earn up to $8,300 per ADU project you refer, finish here: {{link}}\n\nIf now isn't the right time, no problem. Call (866) 864-7506 whenever you're ready.\n\n${GW_SIGN}`,
-            `Hola {{first_name}}:\n\nEste es nuestro último recordatorio automático. A su registro de afiliado aún le falta: {{missing_items}}\n\nSi todavía quiere ganar hasta $8,300 por cada proyecto de ADU que refiera, termine aquí: {{link}}\n\nSi ahora no es el momento, no hay problema. Llame al (866) 864-7506 cuando esté listo.\n\n${GW_SIGN}`,
+            `Hi {{first_name}},\n\nThis is our last automatic reminder. Your affiliate setup is still missing: {{missing_items}}\n\nIf you still want to earn up to $8,300 per ADU project you refer, finish here: {{link}}\n\nIf now isn't the right time, no problem. Call {{company_phone}} whenever you're ready.\n\n${GW_SIGN}`,
+            `Hola {{first_name}}:\n\nEste es nuestro último recordatorio automático. A su registro de afiliado aún le falta: {{missing_items}}\n\nSi todavía quiere ganar hasta $8,300 por cada proyecto de ADU que refiera, termine aquí: {{link}}\n\nSi ahora no es el momento, no hay problema. Llame al {{company_phone}} cuando esté listo.\n\n${GW_SIGN}`,
           ],
         },
       },
@@ -38430,8 +38517,8 @@ const SEED_FLOWS: SeedFlow[] = [
       {
         at: 72,
         sms: [
-          "Hi {{first_name}}, it's {{rep_name}} from Groundwork. Your contractor file is still missing: {{missing_items}}. Need help? Call (866) 864-7506. Upload here: {{link}} Reply STOP to opt out.",
-          "Hola {{first_name}}, le habla {{rep_name}} de Groundwork. A su expediente de contratista todavía le falta: {{missing_items}}. ¿Necesita ayuda? Llame al (866) 864-7506. Suba aquí: {{link}} Responda STOP para no recibir más mensajes.",
+          "Hi {{first_name}}, it's {{rep_name}} from Groundwork. Your contractor file is still missing: {{missing_items}}. Need help? Call {{company_phone}}. Upload here: {{link}} Reply STOP to opt out.",
+          "Hola {{first_name}}, le habla {{rep_name}} de Groundwork. A su expediente de contratista todavía le falta: {{missing_items}}. ¿Necesita ayuda? Llame al {{company_phone}}. Suba aquí: {{link}} Responda STOP para no recibir más mensajes.",
         ],
       },
       {
@@ -38439,8 +38526,8 @@ const SEED_FLOWS: SeedFlow[] = [
         email: {
           subject: ["Your file is incomplete: {{missing_items}}", "Su expediente está incompleto: {{missing_items}}"],
           body: [
-            `Hi {{first_name}},\n\nYour contractor application with Groundwork is still incomplete. We're missing:\n{{missing_items}}\n\nWe only assign projects to contractors whose license, bond and insurance we have verified, so an incomplete file can't be considered for upcoming ADU builds.\n\nUpload the missing documents here: {{link}}\n\nIf you have a question about any item, call me at (866) 864-7506.\n\n${GW_SIGN}`,
-            `Hola {{first_name}}:\n\nSu solicitud de contratista con Groundwork sigue incompleta. Nos falta:\n{{missing_items}}\n\nSolo asignamos proyectos a contratistas cuya licencia, fianza y seguro hemos verificado, por lo que un expediente incompleto no puede considerarse para las próximas construcciones de ADU.\n\nSuba los documentos que faltan aquí: {{link}}\n\nSi tiene alguna pregunta, llámeme al (866) 864-7506.\n\n${GW_SIGN}`,
+            `Hi {{first_name}},\n\nYour contractor application with Groundwork is still incomplete. We're missing:\n{{missing_items}}\n\nWe only assign projects to contractors whose license, bond and insurance we have verified, so an incomplete file can't be considered for upcoming ADU builds.\n\nUpload the missing documents here: {{link}}\n\nIf you have a question about any item, call me at {{company_phone}}.\n\n${GW_SIGN}`,
+            `Hola {{first_name}}:\n\nSu solicitud de contratista con Groundwork sigue incompleta. Nos falta:\n{{missing_items}}\n\nSolo asignamos proyectos a contratistas cuya licencia, fianza y seguro hemos verificado, por lo que un expediente incompleto no puede considerarse para las próximas construcciones de ADU.\n\nSuba los documentos que faltan aquí: {{link}}\n\nSi tiene alguna pregunta, llámeme al {{company_phone}}.\n\n${GW_SIGN}`,
           ],
         },
       },
@@ -38453,8 +38540,8 @@ const SEED_FLOWS: SeedFlow[] = [
         email: {
           subject: ["Action needed: your contractor application is on hold", "Acción requerida: su solicitud de contratista está en espera"],
           body: [
-            `Hi {{first_name}},\n\nIt's been a week since {{company}} applied, and your file is still on hold.\n\nUntil we receive {{missing_items}}, we can't verify your company or assign you any projects. ADU projects are being assigned to contractors whose files are complete.\n\nFinish your file today: {{link}}\n\nIf something is holding you up, like an insurance certificate from your agent, call me at (866) 864-7506 and we'll help you sort it out.\n\n${GW_SIGN}`,
-            `Hola {{first_name}}:\n\nHa pasado una semana desde que {{company}} presentó su solicitud, y su expediente sigue en espera.\n\nHasta recibir {{missing_items}}, no podemos verificar su empresa ni asignarle proyectos. Los proyectos de ADU se están asignando a contratistas con expediente completo.\n\nComplete su expediente hoy: {{link}}\n\nSi algo lo está deteniendo, como un certificado de seguro de su agente, llámeme al (866) 864-7506 y le ayudamos a resolverlo.\n\n${GW_SIGN}`,
+            `Hi {{first_name}},\n\nIt's been a week since {{company}} applied, and your file is still on hold.\n\nUntil we receive {{missing_items}}, we can't verify your company or assign you any projects. ADU projects are being assigned to contractors whose files are complete.\n\nFinish your file today: {{link}}\n\nIf something is holding you up, like an insurance certificate from your agent, call me at {{company_phone}} and we'll help you sort it out.\n\n${GW_SIGN}`,
+            `Hola {{first_name}}:\n\nHa pasado una semana desde que {{company}} presentó su solicitud, y su expediente sigue en espera.\n\nHasta recibir {{missing_items}}, no podemos verificar su empresa ni asignarle proyectos. Los proyectos de ADU se están asignando a contratistas con expediente completo.\n\nComplete su expediente hoy: {{link}}\n\nSi algo lo está deteniendo, como un certificado de seguro de su agente, llámeme al {{company_phone}} y le ayudamos a resolverlo.\n\n${GW_SIGN}`,
           ],
         },
       },
@@ -38490,8 +38577,8 @@ const SEED_FLOWS: SeedFlow[] = [
         email: {
           subject: ["Your backyard could start paying you in as fast as 4 months", "Su patio podría empezar a pagarle en tan solo 4 meses"],
           body: [
-            `Hi {{first_name}},\n\nThank you for your interest in Groundwork Capital Group. You're one step away from finding out what an ADU could do for your property.\n\nWith city-approved plans, your ADU could be ready to collect rental income in as fast as 4 months.\n\nFinish your next step here: {{link}}\n\nQuestions? Call us at (866) 864-7506.\n\n{{rep_name}}\nGroundwork Capital Group`,
-            `Hola {{first_name}}:\n\nGracias por su interés en Groundwork Capital Group. Está a un paso de descubrir lo que un ADU podría hacer por su propiedad.\n\nCon planos aprobados por la ciudad, su ADU podría estar listo para generar ingresos por renta en tan solo 4 meses.\n\nComplete su siguiente paso aquí: {{link}}\n\n¿Preguntas? Llámenos al (866) 864-7506.\n\n{{rep_name}}\nGroundwork Capital Group`,
+            `Hi {{first_name}},\n\nThank you for your interest in Groundwork Capital Group. You're one step away from finding out what an ADU could do for your property.\n\nWith city-approved plans, your ADU could be ready to collect rental income in as fast as 4 months.\n\nFinish your next step here: {{link}}\n\nQuestions? Call us at {{company_phone}}.\n\n{{rep_name}}\nGroundwork Capital Group`,
+            `Hola {{first_name}}:\n\nGracias por su interés en Groundwork Capital Group. Está a un paso de descubrir lo que un ADU podría hacer por su propiedad.\n\nCon planos aprobados por la ciudad, su ADU podría estar listo para generar ingresos por renta en tan solo 4 meses.\n\nComplete su siguiente paso aquí: {{link}}\n\n¿Preguntas? Llámenos al {{company_phone}}.\n\n{{rep_name}}\nGroundwork Capital Group`,
           ],
         },
       },
@@ -38508,8 +38595,8 @@ const SEED_FLOWS: SeedFlow[] = [
       {
         at: 72,
         sms: [
-          "Hi {{first_name}}, it's {{rep_name}} from Groundwork. Is your house more space than you need? Some owners move into their new ADU and rent out the main house. Let's talk: {{link}} or (866) 864-7506. Reply STOP to opt out.",
-          "Hola {{first_name}}, le habla {{rep_name}} de Groundwork. ¿Su casa es más grande de lo que necesita? Algunos propietarios se mudan a su nuevo ADU y rentan la casa principal. Hablemos: {{link}} o (866) 864-7506. Responda STOP para no recibir más mensajes.",
+          "Hi {{first_name}}, it's {{rep_name}} from Groundwork. Is your house more space than you need? Some owners move into their new ADU and rent out the main house. Let's talk: {{link}} or {{company_phone}}. Reply STOP to opt out.",
+          "Hola {{first_name}}, le habla {{rep_name}} de Groundwork. ¿Su casa es más grande de lo que necesita? Algunos propietarios se mudan a su nuevo ADU y rentan la casa principal. Hablemos: {{link}} o {{company_phone}}. Responda STOP para no recibir más mensajes.",
         ],
       },
       {
@@ -38531,8 +38618,8 @@ const SEED_FLOWS: SeedFlow[] = [
         email: {
           subject: ["Every month you wait is a month without rent", "Cada mes que espera es un mes sin renta"],
           body: [
-            `Hi {{first_name}},\n\nIt's been a week since you reached out, and we haven't been able to finish your request.\n\nHere's why timing matters: with city-approved plans, your ADU could be collecting rent in as fast as 4 months. Starting next month instead of today pushes that first rent check back too.\n\nLet's get started: {{link}}\n\nPrefer to talk it through? Call me at (866) 864-7506.\n\n{{rep_name}}\nGroundwork Capital Group`,
-            `Hola {{first_name}}:\n\nHa pasado una semana desde que nos contactó y no hemos podido completar su solicitud.\n\nPor eso el tiempo importa: con planos aprobados por la ciudad, su ADU podría generar renta en tan solo 4 meses. Si empieza el próximo mes en lugar de hoy, su primer pago de renta también se retrasa.\n\nEmpecemos: {{link}}\n\n¿Prefiere platicarlo? Llámeme al (866) 864-7506.\n\n{{rep_name}}\nGroundwork Capital Group`,
+            `Hi {{first_name}},\n\nIt's been a week since you reached out, and we haven't been able to finish your request.\n\nHere's why timing matters: with city-approved plans, your ADU could be collecting rent in as fast as 4 months. Starting next month instead of today pushes that first rent check back too.\n\nLet's get started: {{link}}\n\nPrefer to talk it through? Call me at {{company_phone}}.\n\n{{rep_name}}\nGroundwork Capital Group`,
+            `Hola {{first_name}}:\n\nHa pasado una semana desde que nos contactó y no hemos podido completar su solicitud.\n\nPor eso el tiempo importa: con planos aprobados por la ciudad, su ADU podría generar renta en tan solo 4 meses. Si empieza el próximo mes en lugar de hoy, su primer pago de renta también se retrasa.\n\nEmpecemos: {{link}}\n\n¿Prefiere platicarlo? Llámeme al {{company_phone}}.\n\n{{rep_name}}\nGroundwork Capital Group`,
           ],
         },
       },
@@ -38545,8 +38632,8 @@ const SEED_FLOWS: SeedFlow[] = [
         email: {
           subject: ["Should we close your ADU request?", "¿Cerramos su solicitud de ADU?"],
           body: [
-            `Hi {{first_name}},\n\nWe haven't heard back, so we'll close your ADU request in 48 hours.\n\nIf you still want to explore extra rental income, help with your mortgage, or a home that fits you better on your own property, finish your next step now: {{link}}\n\nIf now isn't the right time, no problem. We're here whenever you're ready at (866) 864-7506.\n\n{{rep_name}}\nGroundwork Capital Group`,
-            `Hola {{first_name}}:\n\nNo hemos sabido de usted, así que cerraremos su solicitud de ADU en 48 horas.\n\nSi todavía le interesa generar ingresos adicionales por renta, recibir ayuda con su hipoteca o tener una casa a su medida en su propia propiedad, complete su siguiente paso ahora: {{link}}\n\nSi ahora no es el momento, no hay problema. Estamos aquí cuando esté listo, al (866) 864-7506.\n\n{{rep_name}}\nGroundwork Capital Group`,
+            `Hi {{first_name}},\n\nWe haven't heard back, so we'll close your ADU request in 48 hours.\n\nIf you still want to explore extra rental income, help with your mortgage, or a home that fits you better on your own property, finish your next step now: {{link}}\n\nIf now isn't the right time, no problem. We're here whenever you're ready at {{company_phone}}.\n\n{{rep_name}}\nGroundwork Capital Group`,
+            `Hola {{first_name}}:\n\nNo hemos sabido de usted, así que cerraremos su solicitud de ADU en 48 horas.\n\nSi todavía le interesa generar ingresos adicionales por renta, recibir ayuda con su hipoteca o tener una casa a su medida en su propia propiedad, complete su siguiente paso ahora: {{link}}\n\nSi ahora no es el momento, no hay problema. Estamos aquí cuando esté listo, al {{company_phone}}.\n\n{{rep_name}}\nGroundwork Capital Group`,
           ],
         },
       },
@@ -39521,7 +39608,7 @@ async function sendCaSignLink(agreementId: number, party: "client" | "contractor
         lang,
         bodyHtml: `<p>${escapeHtml(tr(lang, `Hi ${first},`, `Hola ${first}:`))}</p>
 <p>${escapeHtml(tr(lang, `The construction agreement for the ADU at ${address} is ready. Please review it and sign online. It takes a few minutes and works on your phone.`, `El contrato de construcción del ADU en ${address} está listo. Revíselo y fírmelo en línea. Toma unos minutos y funciona en su teléfono.`))}</p>
-${lang === "es" ? `<p>${escapeHtml("El contrato está en inglés. Si tiene preguntas, llámenos al (866) 864-7506.")}</p>` : ""}
+${lang === "es" ? `<p>${escapeHtml(`El contrato está en inglés. Si tiene preguntas, llámenos al ${companyPhone()}.`)}</p>` : ""}
 ${emailButton(url, tr(lang, "Review and sign", "Revisar y firmar"))}
 <p style="color:#5c6470;font-size:13px">${escapeHtml(tr(lang, "This link is personal. Please don't forward it.", "Este enlace es personal. Por favor no lo reenvíe."))}</p>`,
       }),
@@ -40014,7 +40101,7 @@ Effective date: {{effective_date}}
 
 ## 1. Who we are
 
-These Terms are between you and **Groundwork Capital Group LLC** ("Groundwork," "we," "us"), 2717 W Coast Hwy Ste C, Newport Beach, CA 92663. They apply to our website, the affiliate and contractor portals, and the Affiliate and Contractor Memberships. They work together with any agreement you sign with us (for example, the Affiliate Agreement or a construction agreement). If these Terms and a signed agreement conflict, the signed agreement controls.
+These Terms are between you and **Groundwork Capital Group LLC** ("Groundwork," "we," "us"), {{company_address}}. They apply to our website, the affiliate and contractor portals, and the Affiliate and Contractor Memberships. They work together with any agreement you sign with us (for example, the Affiliate Agreement or a construction agreement). If these Terms and a signed agreement conflict, the signed agreement controls.
 
 ## 2. Eligibility
 
@@ -40062,7 +40149,7 @@ You can cancel at any time:
 
 - **Online:** in your portal, on the **Agreement & membership** page (affiliates) or your **Dashboard** (contractors)
 - **Email:** info@groundworkcapitalgroup.com
-- **Phone:** (866) 864-7506
+- **Phone:** {{company_phone}}
 
 If you cancel during your free period, you are never charged. If you cancel after a paid month has started, your access continues until the end of that month and you are not charged again. We confirm every cancellation by email. See our [Refund & Cancellation Policy](/refund-policy).
 
@@ -40100,7 +40187,7 @@ These Terms are governed by the laws of the State of California. We will first t
 
 ## 13. Contact
 
-Groundwork Capital Group LLC · 2717 W Coast Hwy Ste C, Newport Beach, CA 92663 · (866) 864-7506 · info@groundworkcapitalgroup.com
+Groundwork Capital Group LLC · {{company_address}} · {{company_phone}} · info@groundworkcapitalgroup.com
 `,
     body_es: `# Términos de Servicio
 
@@ -40110,7 +40197,7 @@ Fecha de vigencia: {{effective_date}}
 
 ## 1. Quiénes somos
 
-Estos Términos son entre usted y **Groundwork Capital Group LLC** ("Groundwork", "nosotros"), 2717 W Coast Hwy Ste C, Newport Beach, CA 92663. Aplican a nuestro sitio web, a los portales de afiliados y contratistas y a las Membresías de Afiliado y de Contratista. Funcionan junto con cualquier contrato que firme con nosotros (por ejemplo, el Contrato de Afiliado o un contrato de construcción). Si estos Términos y un contrato firmado no coinciden, prevalece el contrato firmado.
+Estos Términos son entre usted y **Groundwork Capital Group LLC** ("Groundwork", "nosotros"), {{company_address}}. Aplican a nuestro sitio web, a los portales de afiliados y contratistas y a las Membresías de Afiliado y de Contratista. Funcionan junto con cualquier contrato que firme con nosotros (por ejemplo, el Contrato de Afiliado o un contrato de construcción). Si estos Términos y un contrato firmado no coinciden, prevalece el contrato firmado.
 
 ## 2. Requisitos
 
@@ -40158,7 +40245,7 @@ Puede cancelar en cualquier momento:
 
 - **En línea:** en su portal, en la página **Acuerdo y membresía** (afiliados) o en su **Panel** (contratistas)
 - **Correo:** info@groundworkcapitalgroup.com
-- **Teléfono:** (866) 864-7506
+- **Teléfono:** {{company_phone}}
 
 Si cancela durante su periodo gratis, nunca se le cobra. Si cancela después de que empezó un mes pagado, su acceso continúa hasta el final de ese mes y no se le vuelve a cobrar. Confirmamos cada cancelación por correo. Vea nuestra [Política de Reembolso y Cancelación](/refund-policy).
 
@@ -40196,7 +40283,7 @@ Estos Términos se rigen por las leyes del Estado de California. Primero intenta
 
 ## 13. Contacto
 
-Groundwork Capital Group LLC · 2717 W Coast Hwy Ste C, Newport Beach, CA 92663 · (866) 864-7506 · info@groundworkcapitalgroup.com
+Groundwork Capital Group LLC · {{company_address}} · {{company_phone}} · info@groundworkcapitalgroup.com
 
 Si hay alguna diferencia entre la versión en inglés y la versión en español, prevalece la versión en inglés.
 `,
@@ -40275,7 +40362,7 @@ If you live in California, you can ask us to:
 - Delete it, unless we must keep it by law (for example, tax records or signed contracts)
 - Limit the use of sensitive information, such as your Social Security number
 
-We will not treat you differently for using these rights. To make a request, email info@groundworkcapitalgroup.com or call (866) 864-7506. We will verify your identity before acting, and we respond within 45 days.
+We will not treat you differently for using these rights. To make a request, email info@groundworkcapitalgroup.com or call {{company_phone}}. We will verify your identity before acting, and we respond within 45 days.
 
 ## 10. Children
 
@@ -40287,7 +40374,7 @@ We will post any update here with a new effective date and email affiliates and 
 
 ## 12. Contact
 
-Groundwork Capital Group LLC · 2717 W Coast Hwy Ste C, Newport Beach, CA 92663 · (866) 864-7506 · info@groundworkcapitalgroup.com
+Groundwork Capital Group LLC · {{company_address}} · {{company_phone}} · info@groundworkcapitalgroup.com
 `,
     body_es: `# Política de Privacidad
 
@@ -40360,7 +40447,7 @@ Si vive en California, puede pedirnos que:
 - La borremos, salvo la que la ley nos obliga a guardar (por ejemplo, registros fiscales o contratos firmados)
 - Limitemos el uso de información sensible, como su número de Seguro Social
 
-No lo trataremos de manera diferente por ejercer estos derechos. Para hacer una solicitud, escriba a info@groundworkcapitalgroup.com o llame al (866) 864-7506. Verificaremos su identidad antes de actuar y respondemos dentro de 45 días.
+No lo trataremos de manera diferente por ejercer estos derechos. Para hacer una solicitud, escriba a info@groundworkcapitalgroup.com o llame al {{company_phone}}. Verificaremos su identidad antes de actuar y respondemos dentro de 45 días.
 
 ## 10. Menores de edad
 
@@ -40372,7 +40459,7 @@ Publicaremos cualquier actualización aquí con una nueva fecha de vigencia y av
 
 ## 12. Contacto
 
-Groundwork Capital Group LLC · 2717 W Coast Hwy Ste C, Newport Beach, CA 92663 · (866) 864-7506 · info@groundworkcapitalgroup.com
+Groundwork Capital Group LLC · {{company_address}} · {{company_phone}} · info@groundworkcapitalgroup.com
 
 Si hay alguna diferencia entre la versión en inglés y la versión en español, prevalece la versión en inglés.
 `,
@@ -40392,7 +40479,7 @@ This policy applies to the Affiliate Membership ({{affiliate_price}} per month a
 
 - **Online:** in your portal, on the **Agreement & membership** page (affiliates) or your **Dashboard** (contractors)
 - **Email:** info@groundworkcapitalgroup.com
-- **Phone:** (866) 864-7506
+- **Phone:** {{company_phone}}
 
 We confirm your cancellation by email.
 
@@ -40415,7 +40502,7 @@ You can rejoin at any time. The free period is offered once per person, so when 
 
 ## Questions
 
-Call (866) 864-7506 or email info@groundworkcapitalgroup.com. See also our [Terms of Service](/terms).
+Call {{company_phone}} or email info@groundworkcapitalgroup.com. See also our [Terms of Service](/terms).
 `,
     body_es: `# Política de Reembolso y Cancelación
 
@@ -40429,7 +40516,7 @@ Esta política aplica a la Membresía de Afiliado ({{affiliate_price}} al mes de
 
 - **En línea:** en su portal, en la página **Acuerdo y membresía** (afiliados) o en su **Panel** (contratistas)
 - **Correo:** info@groundworkcapitalgroup.com
-- **Teléfono:** (866) 864-7506
+- **Teléfono:** {{company_phone}}
 
 Le confirmamos su cancelación por correo.
 
@@ -40452,7 +40539,7 @@ Puede volver a inscribirse en cualquier momento. El periodo gratis se ofrece una
 
 ## Preguntas
 
-Llame al (866) 864-7506 o escriba a info@groundworkcapitalgroup.com. Vea también nuestros [Términos de Servicio](/terms).
+Llame al {{company_phone}} o escriba a info@groundworkcapitalgroup.com. Vea también nuestros [Términos de Servicio](/terms).
 
 Si hay alguna diferencia entre la versión en inglés y la versión en español, prevalece la versión en inglés.
 `,
@@ -40498,6 +40585,8 @@ async function legalLiveFields(lang: Lang, effectiveDate: unknown): Promise<Reco
     contractor_price: money(ctrPrice),
     affiliate_free_days: String(await affiliateSettingNumber("affiliate_trial_days", 90)),
     contractor_free_days: String(await affiliateSettingNumber("contractor_trial_days", 30)),
+    company_phone: (await refreshCompanyInfo()).phone,
+    company_address: companyAddress(),
     effective_date: effectiveDate ? pacificLongDate(new Date(`${isoDate(effectiveDate)?.slice(0, 10) || effectiveDate}T12:00:00Z`), lang) : tr(lang, "Not yet published", "Aún no publicada"),
   };
 }
@@ -40875,7 +40964,7 @@ export async function runLegalNotices(emailPrefix: string | null = null, batch =
                 )
               : tr(l, "You don't need to do anything.", "No necesita hacer nada."),
             { before: tr(l, "Read it here: ", "Léala aquí: "), link: { url, label: url.replace(/^https?:\/\//, "") } },
-            tr(l, "Questions? Call (866) 864-7506 or email info@groundworkcapitalgroup.com.", "¿Preguntas? Llame al (866) 864-7506 o escriba a info@groundworkcapitalgroup.com."),
+            tr(l, `Questions? Call ${companyPhone()} or email info@groundworkcapitalgroup.com.`, `¿Preguntas? Llame al ${companyPhone()} o escriba a info@groundworkcapitalgroup.com.`),
           ],
           cta: { url, label: tr(l, "Read the update", "Leer la actualización") },
         }));
@@ -40926,8 +41015,8 @@ export async function runTrialEndingReminders(now = new Date(), emailPrefix: str
           ),
           tr(
             l,
-            "Nothing to do if you want to continue. To cancel, do it before that date in your portal, by email to info@groundworkcapitalgroup.com or by phone at (866) 864-7506.",
-            "Si quiere continuar no tiene que hacer nada. Para cancelar, hágalo antes de esa fecha en su portal, por correo a info@groundworkcapitalgroup.com o por teléfono al (866) 864-7506.",
+            `Nothing to do if you want to continue. To cancel, do it before that date in your portal, by email to info@groundworkcapitalgroup.com or by phone at ${companyPhone()}.`,
+            `Si quiere continuar no tiene que hacer nada. Para cancelar, hágalo antes de esa fecha en su portal, por correo a info@groundworkcapitalgroup.com o por teléfono al ${companyPhone()}.`,
           ),
           { before: tr(l, "Policies: ", "Políticas: "), link: { url: `${APP_URL}/refund-policy`, label: tr(l, "Refund & Cancellation", "Reembolso y Cancelación") } },
         ],
@@ -42240,6 +42329,16 @@ function buildApp(): Express {
   );
   app.use(express.urlencoded({ extended: true }));
   app.use(csrfOriginGuard);
+  // Company phone / address for this request's emails, texts and PDFs (cached ~30 s per instance).
+  app.use((req, _res, next) => {
+    if (!String(req.url || "").startsWith("/api/")) return next();
+    void refreshCompanyInfo().finally(() => next());
+  });
+  // Public: the company's phone and address for the site (footer, booking page, error messages).
+  app.get("/api/public/company", (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json({ ok: true, phone: companyPhone(), phone_tel: companyPhoneTel(), address: companyAddress() });
+  });
 
   const leadLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,

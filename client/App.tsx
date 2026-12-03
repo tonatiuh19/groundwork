@@ -105,6 +105,7 @@ import ClientProject from "./pages/client/Project";
 import ClientDocuments from "./pages/client/Documents";
 import LegacyPortalRedirect from "./components/portal/LegacyPortalRedirect";
 import { captureReferralFromUrl } from "./lib/referral";
+import { useCompanyInfo } from "./hooks/useCompanyInfo";
 
 function DocumentLang() {
   const { i18n } = useTranslation();
@@ -113,6 +114,12 @@ function DocumentLang() {
       ? "es"
       : "en";
   }, [i18n.language]);
+  return null;
+}
+
+/** Company phone / address from Settings, loaded once for every page (also fills {{phone}} in translations). */
+function CompanyInfoLoader() {
+  useCompanyInfo();
   return null;
 }
 
@@ -131,6 +138,7 @@ export default function App() {
       <HelmetProvider>
         <BrowserRouter>
           <DocumentLang />
+          <CompanyInfoLoader />
           <ScrollToTop />
           <ReferralCapture />
           <Routes>

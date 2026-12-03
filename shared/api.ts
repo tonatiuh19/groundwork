@@ -3353,6 +3353,12 @@ export interface EmailSignatureFields {
   show_photo: boolean;
   show_logo: boolean;
   show_booking: boolean;
+  /** Company line from Settings (e.g. (866) 864-7506). */
+  show_office_phone: boolean;
+  /** Their own phone, labeled Mobile. */
+  show_mobile: boolean;
+  /** Office address from Settings (full signatures only). */
+  show_address: boolean;
   linkedin: string;
   instagram: string;
   facebook: string;
@@ -3371,6 +3377,8 @@ export interface EmailSignatureCompany {
   banner_link_url: string;
   banner_alt: string;
   default_design: EmailSignatureDesign | "";
+  office_phone: string;
+  office_address: string;
 }
 export interface ComposerSignature {
   lang: "en" | "es";

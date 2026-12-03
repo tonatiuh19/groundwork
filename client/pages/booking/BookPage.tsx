@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { useCompanyInfo } from "@/hooks/useCompanyInfo";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -70,6 +71,7 @@ export function BookingShell({ children, wide = false }: { children: React.React
  */
 export default function BookPage() {
   const { t, i18n } = useTranslation();
+  const company = useCompanyInfo();
   const lang = i18n.language?.startsWith("es") ? "es" : "en";
   const { slug = "" } = useParams();
   const [params, setParams] = useSearchParams();
@@ -161,9 +163,11 @@ export default function BookPage() {
           <CalendarClock size={28} aria-hidden />
           <h1>{t("booking.unavailableTitle")}</h1>
           <p>{t("booking.unavailableLead")}</p>
-          <a className="button button-gold" href="tel:+18668647506">
-            <Phone size={15} aria-hidden /> (866) 864-7506
-          </a>
+          {company.phone ? (
+            <a className="button button-gold" href={`tel:${company.phone_tel}`}>
+              <Phone size={15} aria-hidden /> {company.phone}
+            </a>
+          ) : null}
           <Link className="text-link" to="/">
             {t("booking.home")}
           </Link>

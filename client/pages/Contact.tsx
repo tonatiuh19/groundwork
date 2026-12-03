@@ -4,6 +4,7 @@ import { Formik, Form, Field } from "formik";
 import * as Yup from "yup";
 import { ArrowRight, Mail, MapPin, Phone } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useCompanyInfo } from "@/hooks/useCompanyInfo";
 import SpamFolderHint from "@/components/SpamFolderHint";
 import type { TFunction } from "i18next";
 import type { ContactIntent } from "@shared/api";
@@ -14,10 +15,7 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { resetContactForm, submitContact } from "@/store/slices/contactSlice";
 import { translateApiError } from "@/lib/api";
 import {
-  SITE_ADDRESS_LINES,
   SITE_EMAIL,
-  SITE_PHONE_DISPLAY,
-  SITE_PHONE_TEL,
 } from "@/lib/site";
 
 const INTENTS: ContactIntent[] = [
@@ -54,6 +52,7 @@ function makeSchema(t: TFunction) {
 
 export default function Contact() {
   const { t, i18n } = useTranslation();
+  const company = useCompanyInfo();
   const schema = useMemo(() => makeSchema(t), [t]);
   const dispatch = useAppDispatch();
   const { submitting, submitted, submittedKind, error } = useAppSelector(
@@ -81,7 +80,7 @@ export default function Contact() {
                 <Phone size={12} aria-hidden /> {t("contact.metaPhone")}
               </span>
               <strong>
-                <a href={`tel:${SITE_PHONE_TEL}`}>{SITE_PHONE_DISPLAY}</a>
+                <a href={`tel:${company.phone_tel}`}>{company.phone}</a>
               </strong>
             </div>
             <div>
@@ -97,7 +96,7 @@ export default function Contact() {
                 <MapPin size={12} aria-hidden /> {t("contact.metaAddress")}
               </span>
               <strong>
-                {SITE_ADDRESS_LINES.map((line, i) => (
+                {company.address.split(/,\s*(?=[^,]+,\s*[A-Z]{2}\s*\d{5})/).map((line, i) => (
                   <span key={line}>
                     {i > 0 ? <br /> : null}
                     {line}

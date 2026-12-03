@@ -155,7 +155,7 @@
     "facebookAria": "Groundwork Capital en Facebook",
     "instagramAria": "Groundwork Capital en Instagram",
     "tiktokAria": "Groundwork Capital en TikTok",
-    "address": "2717 W Coast Hwy Ste C, Newport Beach, CA 92663",
+    "address": "{{company_address}}",
     "portals": "Portales",
     "portalAdmin": "Admin",
     "portalAffiliate": "Afiliado",
@@ -294,7 +294,9 @@
     "eventImageUrl": "Usa un enlace directo a una imagen (que termine en .jpg, .png o .webp), o sube la imagen.",
     "voidReason": "Escribe un motivo breve.",
     "appointmentCity": "Elige la ciudad para una Reunión con la ciudad o una Presentación.",
-    "signatureBannerImage": "Agregue el enlace de la imagen del banner (https) o apague el banner."
+    "signatureBannerImage": "Agregue el enlace de la imagen del banner (https) o apague el banner.",
+    "officePhoneRequired": "Escriba el teléfono de la oficina (10 dígitos). Aparece en todos los correos y en el sitio web.",
+    "officeAddressRequired": "Escriba la dirección de la oficina. Aparece en las firmas, los PDF y el sitio web."
   },
   "errors": {
     "submitFailed": "No pudimos enviar tu solicitud.",
@@ -459,9 +461,9 @@
     "agreementHasPaidFees": "Ya se pagó una cuota bajo este acuerdo. Reembólsala primero y luego anúlalo.",
     "agreementAlreadyVoided": "Este acuerdo ya fue anulado.",
     "viewAsInactive": "Solo se puede ver a afiliados activos.",
-    "spamBlocked": "No pudimos enviar este formulario. Recargue la página e intente de nuevo, o llámenos al (866) 864-7506.",
-    "spamSuspected": "No pudimos verificar este envío. Intente de nuevo en un minuto, o llámenos al (866) 864-7506.",
-    "bookingCodeUnavailable": "No podemos enviar un código a este número. Agregue su correo, o llámenos al (866) 864-7506.",
+    "spamBlocked": "No pudimos enviar este formulario. Recargue la página e intente de nuevo, o llámenos al {{phone}}.",
+    "spamSuspected": "No pudimos verificar este envío. Intente de nuevo en un minuto, o llámenos al {{phone}}.",
+    "bookingCodeUnavailable": "No podemos enviar un código a este número. Agregue su correo, o llámenos al {{phone}}.",
     "bookingCodeExpired": "Ese código venció. Toque \"Enviarme otro código\".",
     "bookingCodeInvalid": "Ese código no es correcto. Revise el texto e intente de nuevo.",
     "notTeamBooking": "Solo se pueden tomar citas de la página de la compañía.",
@@ -3325,7 +3327,7 @@
     "confirmedLeadPhone": "Le enviamos la confirmación por texto al {{phone}}. Incluye un enlace para cambiar la hora o cancelar.",
     "addGoogle": "Agregar a Google Calendar",
     "addIcs": "Apple / Outlook (.ics)",
-    "calDetails": "Su llamada con {{host}} de Groundwork Capital Group. Preguntas: (866) 864-7506.",
+    "calDetails": "Su llamada con {{host}} de Groundwork Capital Group. Preguntas: {{phone}}.",
     "nextTitle": "Qué sigue",
     "next_1": "Le recordaremos antes de su llamada (correo el día anterior, texto una hora antes).",
     "next_2": "{{host}} le explicará sus opciones y responderá todas sus preguntas.",
@@ -4461,7 +4463,7 @@
     "you": "Su turno",
     "waiting": "Pendiente",
     "document": "Texto del contrato",
-    "englishOnly": "El contrato está en inglés. Si tiene preguntas antes de firmar, llámenos al (866) 864-7506.",
+    "englishOnly": "El contrato está en inglés. Si tiene preguntas antes de firmar, llámenos al {{phone}}.",
     "scrollHint": "Desplácese hasta el final del contrato para firmar.",
     "readDone": "Llegó al final. Puede firmar abajo.",
     "signTitle": "Firmar el contrato",
@@ -4490,7 +4492,7 @@
     "footerLabel": "Legal",
     "version": "Versión {{version}}",
     "effective": "Vigente desde {{date}}",
-    "notPublished": "Estamos actualizando esta página. Vuelva pronto o llame al (866) 864-7506.",
+    "notPublished": "Estamos actualizando esta página. Vuelva pronto o llame al {{phone}}.",
     "acceptLabel": "Acepto los <terms>Términos de Servicio</terms> y la <refunds>Política de Reembolso y Cancelación</refunds>, y leí la <privacy>Política de Privacidad</privacy>.",
     "acceptRequired": "Acepte los Términos para continuar.",
     "gateTitle": "Actualizamos nuestras políticas",
@@ -5673,6 +5675,12 @@
     "noneYet": "Este buzón aún no tiene firma.",
     "createMine": "Crear mi firma",
     "createShared": "Créela en Correo → Buzones (editar este buzón).",
-    "askAdmin": "Pida a un administrador que cree una para este buzón."
+    "askAdmin": "Pida a un administrador que cree una para este buzón.",
+    "showOfficePhone": "Mostrar la línea de la oficina (Configuración)",
+    "showMobile": "Mostrar mi teléfono como Móvil",
+    "showAddress": "Mostrar la dirección de la oficina (firma completa)",
+    "mobilePhone": "Mi teléfono (Móvil)",
+    "officePhone": "Teléfono de la oficina",
+    "officeAddress": "Dirección de la oficina"
   }
 }

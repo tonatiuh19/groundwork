@@ -1,16 +1,12 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Instagram } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import {
-  SITE_ADDRESS_LINES,
-  SITE_EMAIL,
-  SITE_PHONE_DISPLAY,
-  SITE_PHONE_TEL,
-  SITE_SOCIAL,
-} from "@/lib/site";
+import { SITE_EMAIL, SITE_SOCIAL } from "@/lib/site";
+import { useCompanyInfo } from "@/hooks/useCompanyInfo";
 
 export default function SiteFooter() {
   const { t } = useTranslation();
+  const company = useCompanyInfo();
   return (
     <footer className="site-footer">
       {/* Contact band: the main action, full width above the link columns. */}
@@ -19,11 +15,13 @@ export default function SiteFooter() {
           <span className="footer-label">{t("footer.start")}</span>
           <p className="footer-band__title">{t("footer.bandTitle")}</p>
           <div className="footer-band__details">
-            <a className="footer-phone" href={`tel:${SITE_PHONE_TEL}`}>
-              {SITE_PHONE_DISPLAY}
-            </a>
+            {company.phone ? (
+              <a className="footer-phone" href={`tel:${company.phone_tel}`}>
+                {company.phone}
+              </a>
+            ) : null}
             <a href={`mailto:${SITE_EMAIL}`}>{SITE_EMAIL}</a>
-            <span className="footer-address">{SITE_ADDRESS_LINES.join(", ")}</span>
+            {company.address ? <span className="footer-address">{company.address}</span> : null}
           </div>
         </div>
         <Link className="footer-band__cta" to="/contact">

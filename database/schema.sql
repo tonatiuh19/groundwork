@@ -2889,3 +2889,6 @@ CREATE TABLE IF NOT EXISTS `email_signatures` (
   UNIQUE KEY `uq_email_signatures_owner` (`owner_kind`, `owner_id`),
   CONSTRAINT `fk_email_signatures_admin` FOREIGN KEY (`updated_by_admin_id`) REFERENCES `admins` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Company main line (emails, texts, PDFs, signatures, website).
+INSERT IGNORE INTO `system_settings` (`setting_key`, `setting_value`, `description`) VALUES ('office_phone', '(866) 864-7506', 'Company main phone line shown to customers (emails, texts, PDFs, signatures, website).');

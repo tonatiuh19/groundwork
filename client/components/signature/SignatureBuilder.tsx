@@ -9,7 +9,7 @@ import SignaturePreview from "@/components/signature/SignaturePreview";
 import { cn } from "@/lib/cn";
 
 export const SIG_DESIGNS: EmailSignatureDesign[] = ["classic", "modern", "bold", "compact", "minimal"];
-const EMPTY: EmailSignatureFields = { title_en: "", title_es: "", phone: "", website: "", name: "", show_photo: false, show_logo: true, show_booking: true, linkedin: "", instagram: "", facebook: "" };
+const EMPTY: EmailSignatureFields = { title_en: "", title_es: "", phone: "", website: "", name: "", show_photo: false, show_logo: true, show_booking: true, show_office_phone: true, show_mobile: true, show_address: true, linkedin: "", instagram: "", facebook: "" };
 
 /**
  * Signature builder: pick a Groundwork design, fill the fields (EN / ES titles, phone, socials, photo,
@@ -62,7 +62,7 @@ export default function SignatureBuilder({ owner, showName }: { owner: SigOwner;
       <input type={type} value={String(sig.fields[k] ?? "")} placeholder={placeholder} maxLength={type === "url" ? 200 : 100} onChange={(e) => setF({ [k]: e.target.value } as Partial<EmailSignatureFields>)} />
     </label>
   );
-  const toggle = (k: "show_photo" | "show_logo" | "show_booking", labelKey: string) => (
+  const toggle = (k: "show_photo" | "show_logo" | "show_booking" | "show_office_phone" | "show_mobile" | "show_address", labelKey: string) => (
     <label className="gw-check">
       <input type="checkbox" checked={sig.fields[k]} onChange={(e) => setF({ [k]: e.target.checked })} />
       <span>{t(labelKey)}</span>
@@ -104,7 +104,7 @@ export default function SignatureBuilder({ owner, showName }: { owner: SigOwner;
           <div className="pf-form-grid">
             {text("title_en", "signature.titleEn", "text", "ADU Program Director")}
             {text("title_es", "signature.titleEs", "text", "Director del Programa ADU")}
-            {text("phone", "signature.phone", "tel")}
+            {text("phone", "signature.mobilePhone", "tel")}
             {text("website", "signature.website", "url", "https://")}
           </div>
           <div className="pf-form-grid">
@@ -115,6 +115,9 @@ export default function SignatureBuilder({ owner, showName }: { owner: SigOwner;
           <div className="gw-sig-toggles">
             {owner.owner === "me" ? toggle("show_photo", "signature.showPhoto") : null}
             {toggle("show_logo", "signature.showLogo")}
+            {toggle("show_office_phone", "signature.showOfficePhone")}
+            {toggle("show_mobile", "signature.showMobile")}
+            {toggle("show_address", "signature.showAddress")}
             {toggle("show_booking", "signature.showBooking")}
           </div>
           <div className="pf-form-grid">

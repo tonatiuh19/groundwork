@@ -26,7 +26,7 @@ export default function CompanySignaturePanel({ className }: { className?: strin
   useEffect(() => {
     if (!f) return;
     const id = window.setTimeout(() => {
-      void dispatch(previewSignature({ owner: "me", draft: { design: (f.default_design || "classic") as EmailSignatureDesign, fields: { title_en: "", title_es: "", phone: "", website: "", name: "", show_photo: false, show_logo: true, show_booking: true, linkedin: "", instagram: "", facebook: "" } }, lang: "en", company: f })).then((r) => {
+      void dispatch(previewSignature({ owner: "me", draft: { design: (f.default_design || "classic") as EmailSignatureDesign, fields: { title_en: "", title_es: "", phone: "", website: "", name: "", show_photo: false, show_logo: true, show_booking: true, show_office_phone: true, show_mobile: true, show_address: true, linkedin: "", instagram: "", facebook: "" } }, lang: "en", company: f })).then((r) => {
         if (previewSignature.fulfilled.match(r)) setHtml(r.payload.full);
       });
     }, 400);
@@ -58,6 +58,16 @@ export default function CompanySignaturePanel({ className }: { className?: strin
               ))}
             </select>
           </label>
+          <div className="pf-form-grid">
+            <label className="pf-field">
+              <span>{t("signature.officePhone")}</span>
+              <input type="tel" value={f.office_phone} maxLength={40} onChange={(e) => set({ office_phone: e.target.value })} />
+            </label>
+            <label className="pf-field">
+              <span>{t("signature.officeAddress")}</span>
+              <input value={f.office_address} maxLength={200} onChange={(e) => set({ office_address: e.target.value })} />
+            </label>
+          </div>
           <label className="pf-field">
             <span>{t("signature.legalEn")}</span>
             <textarea rows={2} maxLength={400} value={f.legal_en} onChange={(e) => set({ legal_en: e.target.value })} />

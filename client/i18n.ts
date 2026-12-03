@@ -16,7 +16,8 @@ void i18n
     supportedLngs: ["en", "es"],
     nonExplicitSupportedLngs: true,
     load: "languageOnly",
-    interpolation: { escapeValue: false },
+    // {{phone}} / {{company_address}} are filled from Settings by useCompanyInfo(); empty until then, never raw braces.
+    interpolation: { escapeValue: false, defaultVariables: { phone: "", company_address: "" } },
     detection: {
       // Prefer saved choice, then browser language; English is the fallback.
       order: ["localStorage", "navigator"],

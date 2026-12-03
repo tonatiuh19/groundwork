@@ -4815,7 +4815,7 @@ paths:
     get:
       summary: "My email signature"
       tags: [portal-admin]
-      description: "Any staff. { signature: { design (classic | modern | bold | compact | minimal), fields (title_en, title_es, phone, website, show_photo, show_logo, show_booking, linkedin, instagram, facebook), default_new, default_reply (full | short | none) } | null, designs[], company_default }. Used on mailboxes the person owns."
+      description: "Any staff. { signature: { design (classic | modern | bold | compact | minimal), fields (title_en, title_es, phone (mobile), website, show_photo, show_logo, show_booking, show_office_phone, show_mobile, show_address, linkedin, instagram, facebook), default_new, default_reply (full | short | none) } | null, designs[], company_default }. Used on mailboxes the person owns."
       responses:
         "200": { description: "{ ok, signature, designs, company_default }" }
     put:
@@ -4845,7 +4845,7 @@ paths:
     get:
       summary: "Company signature settings"
       tags: [portal-admin]
-      description: "Requires `staff` (super admin). { legal_en, legal_es, banner_on, banner_image_url, banner_link_url, banner_alt, default_design } (system_settings email_signature_company)."
+      description: "Requires `staff` (super admin). { legal_en, legal_es, banner_on, banner_image_url, banner_link_url, banner_alt, default_design, office_phone, office_address (the company-wide settings: saving here changes every email, text, PDF and the website) } (system_settings email_signature_company)."
       responses:
         "200": { description: "{ ok, company, designs }" }
     put:
@@ -4868,6 +4868,13 @@ paths:
       description: "Body { mailbox_id, mode: new | reply, to[], lang? }. Default variant from the sender's settings, language from the recipients in the CRM (any Spanish speaker → es). Returns both renders (null when none is set up). /api/admin/mail/send takes signature: { variant: full | short | none, lang }; without it the same defaults apply."
       responses:
         "200": { description: "{ ok, lang, default_variant, designed, full, short }" }
+  /api/public/company:
+    get:
+      summary: "Company phone + address"
+      tags: [public]
+      description: "From Settings (system_settings office_phone / office_address); the site footer, header, Contact page, booking page and translated messages ({{phone}}) use it. Emails, texts, PDFs and signatures read the same settings (companyPhone() / companyAddress()). Cached 5 minutes."
+      responses:
+        "200": { description: "{ ok, phone, phone_tel, address }" }
   /api/admin/booking-teams:
     get:
       summary: "Company booking pages (Settings)"

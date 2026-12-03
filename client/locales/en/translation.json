@@ -155,7 +155,7 @@
     "facebookAria": "Groundwork Capital on Facebook",
     "instagramAria": "Groundwork Capital on Instagram",
     "tiktokAria": "Groundwork Capital on TikTok",
-    "address": "2717 W Coast Hwy Ste C, Newport Beach, CA 92663",
+    "address": "{{company_address}}",
     "portals": "Portals",
     "portalAdmin": "Admin",
     "portalAffiliate": "Affiliate",
@@ -294,7 +294,9 @@
     "eventImageUrl": "Use a direct link to a picture (ending in .jpg, .png or .webp), or upload the image.",
     "voidReason": "Write a short reason.",
     "appointmentCity": "Pick the city for a City meeting or Presentation.",
-    "signatureBannerImage": "Add the banner image link (https) or turn the banner off."
+    "signatureBannerImage": "Add the banner image link (https) or turn the banner off.",
+    "officePhoneRequired": "Enter the office phone (10 digits). It's shown in every email and on the website.",
+    "officeAddressRequired": "Enter the office address. It's shown in signatures, PDFs and on the website."
   },
   "errors": {
     "submitFailed": "We couldn't submit your request.",
@@ -459,9 +461,9 @@
     "agreementHasPaidFees": "A fee was already paid under this agreement. Refund it first, then void.",
     "agreementAlreadyVoided": "This agreement was already voided.",
     "viewAsInactive": "Only active affiliates can be viewed.",
-    "spamBlocked": "We couldn't send this form. Please reload the page and try again, or call us at (866) 864-7506.",
-    "spamSuspected": "We couldn't verify this submission. Please try again in a minute, or call us at (866) 864-7506.",
-    "bookingCodeUnavailable": "We can't text a code to this number. Add your email instead, or call us at (866) 864-7506.",
+    "spamBlocked": "We couldn't send this form. Please reload the page and try again, or call us at {{phone}}.",
+    "spamSuspected": "We couldn't verify this submission. Please try again in a minute, or call us at {{phone}}.",
+    "bookingCodeUnavailable": "We can't text a code to this number. Add your email instead, or call us at {{phone}}.",
     "bookingCodeExpired": "That code expired. Tap \"Text me a new code\".",
     "bookingCodeInvalid": "That code isn't right. Check the text and try again.",
     "notTeamBooking": "Only company page bookings can be taken.",
@@ -3325,7 +3327,7 @@
     "confirmedLeadPhone": "We texted your confirmation to {{phone}}. It has a link to reschedule or cancel.",
     "addGoogle": "Add to Google Calendar",
     "addIcs": "Apple / Outlook (.ics)",
-    "calDetails": "Your call with {{host}} from Groundwork Capital Group. Questions: (866) 864-7506.",
+    "calDetails": "Your call with {{host}} from Groundwork Capital Group. Questions: {{phone}}.",
     "nextTitle": "What happens next",
     "next_1": "We'll remind you before your call (email the day before, text an hour before).",
     "next_2": "{{host}} will walk you through your options and answer every question.",
@@ -4461,7 +4463,7 @@
     "you": "Your turn",
     "waiting": "Waiting",
     "document": "Agreement text",
-    "englishOnly": "El contrato está en inglés. Si tiene preguntas antes de firmar, llámenos al (866) 864-7506.",
+    "englishOnly": "El contrato está en inglés. Si tiene preguntas antes de firmar, llámenos al {{phone}}.",
     "scrollHint": "Scroll to the end of the agreement to sign.",
     "readDone": "You've reached the end. You can sign below.",
     "signTitle": "Sign the agreement",
@@ -4490,7 +4492,7 @@
     "footerLabel": "Legal",
     "version": "Version {{version}}",
     "effective": "Effective {{date}}",
-    "notPublished": "This page is being updated. Please check back soon or call (866) 864-7506.",
+    "notPublished": "This page is being updated. Please check back soon or call {{phone}}.",
     "acceptLabel": "I agree to the <terms>Terms of Service</terms> and the <refunds>Refund & Cancellation Policy</refunds>, and I have read the <privacy>Privacy Policy</privacy>.",
     "acceptRequired": "Please accept the Terms to continue.",
     "gateTitle": "We updated our policies",
@@ -5673,6 +5675,12 @@
     "noneYet": "No signature for this mailbox yet.",
     "createMine": "Create my signature",
     "createShared": "Set one up in Mail → Mailboxes (edit this mailbox).",
-    "askAdmin": "Ask an admin to set one up for this mailbox."
+    "askAdmin": "Ask an admin to set one up for this mailbox.",
+    "showOfficePhone": "Show the office line (Settings)",
+    "showMobile": "Show my phone as Mobile",
+    "showAddress": "Show the office address (full signature)",
+    "mobilePhone": "My phone (Mobile)",
+    "officePhone": "Office phone",
+    "officeAddress": "Office address"
   }
 }

@@ -1,5 +1,6 @@
 import { Printer, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useCompanyInfo } from "@/hooks/useCompanyInfo";
 import type { CityDetail } from "@shared/api";
 import { useFormatters } from "@/lib/format";
 
@@ -11,6 +12,7 @@ export type CityPrintKind = "intel" | "leave_behind" | "agenda";
  */
 export default function CityPrint({ kind, detail, onClose }: { kind: CityPrintKind; detail: CityDetail; onClose: () => void }) {
   const { t } = useTranslation();
+  const company = useCompanyInfo();
   const fmt = useFormatters();
   const c = detail.city;
   const byKind = (k: string) => detail.contacts.filter((x) => x.kind === k);
@@ -83,7 +85,7 @@ export default function CityPrint({ kind, detail, onClose }: { kind: CityPrintKi
             </ul>
             <h2>{t("cityPartner.print.lbAsk")}</h2>
             <p>{t("cityPartner.print.lbAskText", { city: c.name })}</p>
-            <p className="gw-print-foot">Groundwork Capital Group · (866) 864-7506 · info@groundworkcapitalgroup.com</p>
+            <p className="gw-print-foot">Groundwork Capital Group · {company.phone} · info@groundworkcapitalgroup.com</p>
           </>
         ) : null}
         {kind === "agenda" ? (
