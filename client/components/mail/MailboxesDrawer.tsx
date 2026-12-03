@@ -9,6 +9,7 @@ import { BusyButton, ErrorNote } from "@/components/portal/kit";
 import { SideDrawer } from "@/components/portal/SideDrawer";
 import { Modal } from "@/components/portal/Modal";
 import { MultiSearchPicker } from "@/components/portal/SearchPickers";
+import SignatureBuilder from "@/components/signature/SignatureBuilder";
 import RichEditor from "./RichEditor";
 import { cn } from "@/lib/cn";
 import { formatRelative } from "./mailFormat";
@@ -176,10 +177,20 @@ export default function MailboxesDrawer({ open, onClose, configured, domains }: 
           ))}
         </ul>
       ) : null}
-      <div className="pf-field">
-        <span>{t("mail.manage.signature")}</span>
+      {/* Shared mailboxes get a designed signature; personal ones use their owner's (Profile). */}
+      {typeof editing === "number" && draft.kind === "shared" ? (
+        <div className="pf-field">
+          <span>{t("signature.sharedTitle")}</span>
+          <SignatureBuilder owner={{ owner: "mailbox", mailboxId: editing }} showName />
+        </div>
+      ) : draft.kind === "personal" ? (
+        <p className="pf-hint">{t("signature.personalHint")}</p>
+      ) : null}
+      <details className="gw-sig-legacy">
+        <summary>{t("signature.legacy")}</summary>
+        <p className="pf-hint">{t("signature.legacyHint")}</p>
         <RichEditor resetKey={sigKey} initialHtml={draft.signature_html || ""} onChange={(h) => setDraft((d) => ({ ...d, signature_html: h }))} ariaLabel={t("mail.manage.signature")} minHeight={90} />
-      </div>
+      </details>
       <div className="pf-actions">
         <button type="button" className="pf-btn" onClick={() => setEditing(null)} disabled={savingMailbox}>
           {t("pf.cancel")}

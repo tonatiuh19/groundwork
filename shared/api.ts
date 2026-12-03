@@ -2372,6 +2372,8 @@ export interface MailSendBody {
   /** Draft being sent (removed after sending). */
   draft_id?: number | null;
   attachments?: Array<{ name: string; content_type: string; base64: string }>;
+  /** Signature for this email (omit = the mailbox defaults). */
+  signature?: { variant: EmailSignatureVariant; lang: "en" | "es" };
 }
 export type MailDraftMode = "new" | "reply" | "replyAll" | "forward";
 export interface MailDraft {
@@ -3336,4 +3338,44 @@ export interface EventAddendumRow {
   pay_mode: AddendumPayMode;
   affiliate_id: number;
   affiliate_name: string;
+}
+
+// ── Email signatures ──
+export type EmailSignatureDesign = "classic" | "modern" | "bold" | "compact" | "minimal";
+export type EmailSignatureVariant = "full" | "short" | "none";
+export interface EmailSignatureFields {
+  title_en: string;
+  title_es: string;
+  phone: string;
+  website: string;
+  /** Shared mailboxes: the name shown (personal ones use the staff member's name). */
+  name: string;
+  show_photo: boolean;
+  show_logo: boolean;
+  show_booking: boolean;
+  linkedin: string;
+  instagram: string;
+  facebook: string;
+}
+export interface EmailSignature {
+  design: EmailSignatureDesign;
+  fields: EmailSignatureFields;
+  default_new: EmailSignatureVariant;
+  default_reply: EmailSignatureVariant;
+}
+export interface EmailSignatureCompany {
+  legal_en: string;
+  legal_es: string;
+  banner_on: boolean;
+  banner_image_url: string;
+  banner_link_url: string;
+  banner_alt: string;
+  default_design: EmailSignatureDesign | "";
+}
+export interface ComposerSignature {
+  lang: "en" | "es";
+  default_variant: EmailSignatureVariant;
+  designed: boolean;
+  full: string | null;
+  short: string | null;
 }

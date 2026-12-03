@@ -109,6 +109,10 @@ Staff notify events are **routed by area** (Settings → Team notifications → 
 
 - `POST /api/admin/ai/improve-text` (any staff) → `aiImproveText` (Claude via `assistantApi`, model `ANTHROPIC_REWRITE_MODEL` default `claude-haiku-5-5`): same language, never invents facts; `aiRewriteKeepsFacts` refuses any rewrite that adds / drops a `{{placeholder}}`, link, email or number (422 `errors.aiChangedFacts`). Nothing is sent or saved. UI: `ImproveWithAiButton` (rewrite in place + Undo) in every staff composer; new composers MUST use it. Tests fake Claude with `__testSetAssistantApi`. One key (`ANTHROPIC_API_KEY`) also runs the affiliate Help assistant: a 401 / 403 becomes `errors.aiKeyInvalid` (missing → `errors.aiKeyMissing`), `noteAiKeyBroken` bells super admins once a day (`ai_key_alert`, `system_settings.ai_key_alert_at`), Settings → AI shows `GET /api/admin/ai/health` (`aiKeyHealth`, 1-hour cache).
 
+### Email signatures
+
+- `email_signatures` (owner_kind admin = a staff member's own, used on mailboxes they own; mailbox = shared boxes; design + `fields_json` + default_new / default_reply) and `system_settings.email_signature_company` (legal EN / ES, banner, default design; read via `readSetting`, test default empty). Rendered at send time by `renderEmailSignature` (pure, escaped, https-only links); `signatureForSend` picks owner → shared box → company default → old `mailboxes.signature_html`. `sendMailFromMailbox` takes `signature: { variant: full | short | none, lang }`; omitted = defaults (new vs reply) + `recipientLang` (CRM language of the recipients). Composer asks `POST /api/admin/mail/signature`.
+
 ### Automatic messages
 
 - `sendEmail` / `sendSms` log every send to a CRM person (client / lead / affiliate / contractor / contact) in `automatic_messages` and in their Conversations thread (`metadata_json.automatic = true`). Staff-typed, campaign and staff-alert sends MUST pass `manual: true`. Phone threads for non-clients are only opened for `+1555` numbers under the notification sandbox.

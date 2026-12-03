@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { EmailSignatureVariant } from "@shared/api";
+import ComposerSignatureBar from "@/components/signature/ComposerSignatureBar";
 import { Check, Forward, Paperclip, Reply, ReplyAll, Send, Trash2, X } from "lucide-react";
 import type { Mailbox, MailDraft, MailDraftMode, MailMessage, MailSendBody } from "@shared/api";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -122,6 +124,11 @@ export default function MailComposer({
   }, [open, mode, dispatch, senders, mailboxes]);
 
   const box = mailboxes.find((m) => m.id === from);
+  // Signature for this email (Full / Short / None + language); null until the composer bar loads it.
+  const [sigChoice, setSigChoice] = useState<{ variant: EmailSignatureVariant; lang: "en" | "es" } | null>(null);
+  useEffect(() => {
+    if (open) setSigChoice(null);
+  }, [open, mode]);
   /** For {{first_name}} in templates: who the email is going to. */
   const recipientName = String(mode?.message?.direction === "inbound" ? mode?.message?.from_name || "" : "").trim();
   const total = files.reduce((n, f) => n + f.size, 0);
@@ -211,6 +218,7 @@ export default function MailComposer({
       forward_message_id: kind === "forward" ? sourceId : null,
       draft_id: draftId,
       attachments: files.map(({ name, content_type, base64 }) => ({ name, content_type, base64 })),
+      ...(sigChoice ? { signature: sigChoice } : {}),
     };
     // A reply goes back to the sender unless staff changed the recipients.
     if (isReply && JSON.stringify(to) === JSON.stringify(defaultTo.current) && !(showCc && cc.length)) body.to = [];
@@ -347,12 +355,7 @@ export default function MailComposer({
         ) : null}
         {total > 0 ? <p className="pf-hint">{t("mail.attachTotal", { size: formatBytes(total) })}</p> : null}
         <ErrorNote error={fileError} />
-        {box?.signature_html ? (
-          <div className="gw-mail-sig">
-            <span>{t("mail.signatureAdded")}</span>
-            <div dangerouslySetInnerHTML={{ __html: box.signature_html }} />
-          </div>
-        ) : null}
+        {box ? <ComposerSignatureBar mailboxId={box.id} mode={isReply || kind === "forward" ? "reply" : "new"} to={to} value={sigChoice} onChange={setSigChoice} /> : null}
       </div>
     </SideDrawer>
   );

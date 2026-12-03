@@ -45,6 +45,7 @@ import phoneLinesReducer from "./slices/phoneLinesSlice";
 import dealStatusReducer from "./slices/dealStatusSlice";
 import spamShieldReducer from "./slices/spamShieldSlice";
 import addendaReducer from "./slices/addendaSlice";
+import emailSignatureReducer from "./slices/emailSignatureSlice";
 
 export const store = configureStore({
   // Photo uploads pass a `File` through a thunk arg (never stored in state).
@@ -62,6 +63,7 @@ export const store = configureStore({
   reducer: {
     spamShield: spamShieldReducer,
     addenda: addendaReducer,
+    emailSignature: emailSignatureReducer,
     lead: leadReducer,
     gcr: gcrReducer,
     contact: contactReducer,

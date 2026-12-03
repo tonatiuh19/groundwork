@@ -217,6 +217,15 @@ export async function cleanupPortalFixturesByPrefix(
   await step("lines", `DELETE FROM admin_phone_numbers WHERE id IN (?)`, [inList(lineIds)]);
   // Automatic-message log rows for fixture addresses (email prefix or fictional +1555 phones).
   await step("automatic_messages", `DELETE FROM automatic_messages WHERE LOWER(to_address) LIKE ? OR LOWER(to_address) LIKE ?`, emailLikes);
+  // Email signatures of fixture staff / their mailboxes (owner_id has no FK).
+  {
+    const boxIds = await select(`SELECT id FROM mailboxes WHERE ${byEmail()} OR owner_admin_id IN (?) OR created_by_admin_id IN (?)`, [...emailLikes, inList(adminIds), inList(adminIds)]);
+    await step(
+      "email_signatures",
+      `DELETE FROM email_signatures WHERE (owner_kind = 'admin' AND owner_id IN (?)) OR (owner_kind = 'mailbox' AND owner_id IN (?))`,
+      [inList(adminIds), inList(boxIds)],
+    );
+  }
   // Test mailboxes (@example.com, or owned by fixture staff): threads, messages, calendar links cascade.
   await step(
     "mailboxes",

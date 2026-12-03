@@ -120,6 +120,31 @@ describe.runIf(hasDb)("mail + calendar sync (Microsoft 365, fake Graph)", () => 
     expect(last.body.last_email).toMatchObject({ direction: "outbound", thread_id: m.thread_id });
   });
 
+  it("designed signature: short on replies by default, Full / None per email", async () => {
+    const m = await one(`SELECT id FROM mail_messages WHERE mailbox_id = ? AND direction = 'inbound' LIMIT 1`, [mailboxId]);
+    await request(app)
+      .put("/api/admin/me/signature")
+      .set("Cookie", cookies.agent)
+      .send({ design: "bold", fields: { title_en: `${prefix}Advisor`, title_es: `${prefix}Asesor`, phone: "+15555550142" }, default_new: "full", default_reply: "short" })
+      .expect(200);
+    const send = (extra: Record<string, unknown>) =>
+      request(app).post("/api/admin/mail/send").set("Cookie", cookies.agent).send({ mailbox_id: mailboxId, to: [], cc: [], subject: "", html: "<p>Thanks</p>", reply_to_message_id: m.id, ...extra }).expect(201);
+    await send({});
+    let dry = __testGetMailDryRuns().slice(-1)[0];
+    expect(dry.html).toContain(`${prefix}Advisor`);
+    expect(dry.html).not.toContain("Agent · Groundwork"); // designed beats the old free-text one
+    expect(dry.html).not.toContain("background:#0e2a4a"); // short, not the bold card
+    await send({ signature: { variant: "full", lang: "es" } });
+    dry = __testGetMailDryRuns().slice(-1)[0];
+    expect(dry.html).toContain(`${prefix}Asesor`);
+    expect(dry.html).toContain("background:#0e2a4a");
+    await send({ signature: { variant: "none", lang: "en" } });
+    dry = __testGetMailDryRuns().slice(-1)[0];
+    expect(dry.html).not.toContain(`${prefix}Advisor`);
+    // Personal mailboxes can't get a mailbox signature (they use the owner's).
+    await request(app).put(`/api/admin/mailboxes/${mailboxId}/signature`).set("Cookie", cookies.admin).send({ design: "classic", fields: {} }).expect(409);
+  });
+
   it("delta: new mail arrives, deleted mail disappears", async () => {
     const extra = graph.receive(boxEmail, { from: `${prefix}stranger@example.com`, subject: `${prefix}Hello` });
     await request(app).post(`/api/admin/mail/mailboxes/${mailboxId}/sync`).set("Cookie", cookies.agent).expect(200);

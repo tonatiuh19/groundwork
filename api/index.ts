@@ -4521,6 +4521,8 @@ const TEST_SETTING_DEFAULTS: Record<string, string> = {
   contractor_default_price_cents: "9990",
   contractor_trial_days: "30",
   portal_session_days: "30",
+  // Email signatures: no company default / legal / banner unless a test sets one.
+  email_signature_company: "",
 };
 const testSettings: Map<string, string | null> | null =
   process.env.VITEST === "true" ? new Map(Object.entries(TEST_SETTING_DEFAULTS)) : null;
@@ -35964,6 +35966,254 @@ function parseRecipients(v: unknown): string[] {
   return out.slice(0, 50);
 }
 
+// ── Email signatures (designed, bilingual, optional per email) ──
+// Rendered at send time from email_signatures (admin = a staff member's own, mailbox = a shared box,
+// company = legal line + promo banner + default design). Email-safe tables + inline styles so Gmail,
+// Outlook and phones show the same thing. Every value is escaped; links must be https (or tel / mailto).
+
+export type SigDesign = "classic" | "modern" | "bold" | "compact" | "minimal";
+export const SIG_DESIGNS: SigDesign[] = ["classic", "modern", "bold", "compact", "minimal"];
+type SigVariant = "full" | "short" | "none";
+export type SigInput = {
+  design: SigDesign;
+  variant: "full" | "short";
+  lang: Lang;
+  name: string;
+  title: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  photoUrl: string | null;
+  logoUrl: string | null;
+  bookingUrl: string | null;
+  social: { linkedin?: string | null; instagram?: string | null; facebook?: string | null };
+  legal: string | null;
+  banner: { imageUrl: string; linkUrl: string | null; alt: string } | null;
+};
+
+const sigHttps = (v: unknown): string | null => {
+  const s = String(v || "").trim();
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 500 ? s : null;
+};
+
+/** The signature as email-safe HTML. Pure (unit-tested). */
+export function renderEmailSignature(i: SigInput): string {
+  const e = escapeHtml;
+  const INK = "#0e2a4a";
+  const GOLD = "#d9a441";
+  const GRAY = "#5c6570";
+  const font = "font-family:Arial,Helvetica,sans-serif;";
+  const a = (href: string, text: string, style = "") => `<a href="${e(href)}" style="color:${INK};text-decoration:none;${style}">${e(text)}</a>`;
+  const tel = i.phone ? `tel:${i.phone.replace(/[^\d+]/g, "")}` : null;
+  const book = sigHttps(i.bookingUrl);
+  const bookLabel = i.lang === "es" ? "Agendar una llamada" : "Book a call";
+  const name = `<span style="${font}font-size:16px;font-weight:700;color:${INK};">${e(i.name)}</span>`;
+  const title = i.title ? `<span style="${font}font-size:13px;font-weight:700;color:${GOLD};">${e(i.title)}</span>` : "";
+  const company = `<span style="${font}font-size:12px;color:${GRAY};">Groundwork Capital Group</span>`;
+  const contactBits = [
+    tel ? a(tel, i.phone!) : null,
+    i.email ? a(`mailto:${i.email}`, i.email) : null,
+    sigHttps(i.website) ? a(sigHttps(i.website)!, sigHttps(i.website)!.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "")) : null,
+  ].filter(Boolean) as string[];
+  const contact = contactBits.length ? `<span style="${font}font-size:12px;color:${GRAY};">${contactBits.join(` <span style="color:${GOLD};">&middot;</span> `)}</span>` : "";
+  const socials = (["linkedin", "instagram", "facebook"] as const)
+    .map((k) => (sigHttps(i.social[k]) ? a(sigHttps(i.social[k])!, k === "linkedin" ? "LinkedIn" : k === "instagram" ? "Instagram" : "Facebook", `font-size:12px;font-weight:700;`) : null))
+    .filter(Boolean)
+    .join(` <span style="color:${GOLD};">&middot;</span> `);
+  const button = book
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:8px;"><tr><td style="background:${GOLD};border-radius:6px;padding:7px 14px;"><a href="${e(book)}" style="${font}font-size:12px;font-weight:700;color:${INK};text-decoration:none;">${e(bookLabel)}</a></td></tr></table>`
+    : "";
+  const logo = sigHttps(i.logoUrl) ? `<img src="${e(sigHttps(i.logoUrl)!)}" alt="Groundwork Capital Group" height="34" style="display:block;height:34px;width:auto;border:0;" />` : "";
+  const photo = sigHttps(i.photoUrl)
+    ? `<img src="${e(sigHttps(i.photoUrl)!)}" alt="${e(i.name)}" width="72" height="72" style="display:block;width:72px;height:72px;border-radius:36px;border:0;object-fit:cover;" />`
+    : "";
+  const line = (html: string) => (html ? `<tr><td style="padding:1px 0;">${html}</td></tr>` : "");
+  const stack = (...rows: string[]) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0">${rows.map(line).join("")}</table>`;
+  const extras = () => {
+    const parts: string[] = [];
+    const banner = i.banner && sigHttps(i.banner.imageUrl) ? i.banner : null;
+    if (banner) {
+      const img = `<img src="${e(sigHttps(banner.imageUrl)!)}" alt="${e(banner.alt)}" width="480" style="display:block;width:100%;max-width:480px;height:auto;border:0;border-radius:8px;" />`;
+      parts.push(`<tr><td style="padding-top:12px;">${sigHttps(banner.linkUrl) ? `<a href="${e(sigHttps(banner.linkUrl)!)}">${img}</a>` : img}</td></tr>`);
+    }
+    if (i.legal) parts.push(`<tr><td style="padding-top:10px;${font}font-size:10px;line-height:1.4;color:#8a929b;max-width:480px;">${e(i.legal)}</td></tr>`);
+    return parts.join("");
+  };
+  const wrap = (inner: string) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td>${inner}</td></tr>${extras()}</table>`;
+
+  if (i.variant === "short") {
+    const bits = [tel ? a(tel, i.phone!) : null, book ? a(book, bookLabel, `color:${GOLD};font-weight:700;`) : null].filter(Boolean).join(` <span style="color:${GOLD};">&middot;</span> `);
+    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-left:2px solid ${GOLD};padding-left:10px;">${stack(`<span style="${font}font-size:13px;font-weight:700;color:${INK};">${e(i.name)}</span>${i.title ? `<span style="${font}font-size:12px;color:${GRAY};"> &middot; ${e(i.title)}</span>` : ""}`, bits ? `<span style="${font}font-size:12px;">${bits}</span>` : "")}</td></tr></table>`;
+  }
+  switch (i.design) {
+    case "modern":
+      return wrap(
+        `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid ${GOLD};padding-top:10px;"><tr>${photo ? `<td style="padding:10px 14px 0 0;vertical-align:top;">${photo}</td>` : ""}<td style="padding-top:10px;vertical-align:top;">${stack(name, title, company, contact, socials)}${button}${logo ? `<div style="padding-top:8px;">${logo}</div>` : ""}</td></tr></table>`,
+      );
+    case "bold":
+      return wrap(
+        `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${INK};border-radius:10px;padding:14px 18px;">${stack(
+          `<span style="${font}font-size:17px;font-weight:700;color:#ffffff;">${e(i.name)}</span>`,
+          i.title ? `<span style="${font}font-size:13px;font-weight:700;color:${GOLD};">${e(i.title)}</span>` : "",
+          `<span style="${font}font-size:12px;color:#c9d3df;">Groundwork Capital Group</span>`,
+        )}</td></tr><tr><td style="padding-top:8px;">${stack(contact, socials)}${button}</td></tr></table>`,
+      );
+    case "compact":
+      return wrap(
+        `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>${logo ? `<td style="padding-right:10px;vertical-align:middle;">${logo.replace('height="34"', 'height="24"').replace("height:34px", "height:24px")}</td>` : ""}<td style="vertical-align:middle;${font}font-size:13px;color:${GRAY};"><strong style="color:${INK};">${e(i.name)}</strong>${i.title ? ` <span style="color:${GOLD};">|</span> ${e(i.title)}` : ""}${tel ? ` <span style="color:${GOLD};">|</span> ${a(tel, i.phone!)}` : ""}${book ? ` <span style="color:${GOLD};">|</span> ${a(book, bookLabel, `color:${GOLD};font-weight:700;`)}` : ""}</td></tr></table>`,
+      );
+    case "minimal":
+      return wrap(`${stack(`<span style="${font}font-size:14px;font-weight:700;color:${INK};">${e(i.name)}</span>`, i.title ? `<span style="${font}font-size:12px;color:${GRAY};">${e(i.title)}</span>` : "", company, contact, socials)}${button}`);
+    default:
+      return wrap(
+        `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>${logo || photo ? `<td style="padding-right:14px;vertical-align:top;">${photo || logo}</td>` : ""}<td style="border-left:3px solid ${GOLD};padding-left:14px;vertical-align:top;">${stack(name, title, company, contact, socials)}${button}</td></tr></table>`,
+      );
+  }
+}
+
+type SigFields = {
+  title_en: string; title_es: string; phone: string; website: string; name: string;
+  show_photo: boolean; show_logo: boolean; show_booking: boolean;
+  linkedin: string; instagram: string; facebook: string;
+};
+type SigCompany = { legal_en: string; legal_es: string; banner_on: boolean; banner_image_url: string; banner_link_url: string; banner_alt: string; default_design: SigDesign | "" };
+
+/** Clean a saved fields object (lengths, https-only links, booleans). Pure. */
+export function cleanSigFields(raw: unknown): SigFields {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const txt = (k: string, max: number) => String(o[k] ?? "").trim().slice(0, max);
+  const url = (k: string) => sigHttps(o[k]) || "";
+  return {
+    title_en: txt("title_en", 100), title_es: txt("title_es", 100), phone: txt("phone", 40), website: url("website"), name: txt("name", 100),
+    show_photo: o.show_photo === true, show_logo: o.show_logo !== false, show_booking: o.show_booking !== false,
+    linkedin: url("linkedin"), instagram: url("instagram"), facebook: url("facebook"),
+  };
+}
+function cleanSigCompany(raw: unknown): SigCompany {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const d = String(o.default_design || "");
+  return {
+    legal_en: String(o.legal_en ?? "").trim().slice(0, 400), legal_es: String(o.legal_es ?? "").trim().slice(0, 400),
+    banner_on: o.banner_on === true, banner_image_url: sigHttps(o.banner_image_url) || "", banner_link_url: sigHttps(o.banner_link_url) || "",
+    banner_alt: String(o.banner_alt ?? "").trim().slice(0, 120), default_design: (SIG_DESIGNS as string[]).includes(d) ? (d as SigDesign) : "",
+  };
+}
+const sigDesign = (v: unknown): SigDesign => ((SIG_DESIGNS as string[]).includes(String(v)) ? (String(v) as SigDesign) : "classic");
+const sigVariant = (v: unknown, d: SigVariant): SigVariant => (v === "full" || v === "short" || v === "none" ? v : d);
+
+async function loadSigRow(kind: "admin" | "mailbox" | "company", id: number) {
+  const [[r]] = (await pool.query<RowDataPacket[]>(`SELECT * FROM email_signatures WHERE owner_kind = ? AND owner_id = ? LIMIT 1`, [kind, id])) as unknown as [RowDataPacket[]];
+  if (!r) return null;
+  return { design: sigDesign(r.design), fields: parseJsonCol(r.fields_json), default_new: sigVariant(r.default_new, "full"), default_reply: sigVariant(r.default_reply, "short") };
+}
+/** Company settings live in system_settings (cached; tests keep their own copy in memory). */
+async function sigCompany(): Promise<SigCompany> {
+  const raw = await readSetting("email_signature_company");
+  let parsed: unknown = null;
+  try {
+    parsed = raw ? JSON.parse(raw) : null;
+  } catch {
+    parsed = null;
+  }
+  return cleanSigCompany(parsed);
+}
+/** Their own booking page when it's on, else the company booking page when it's on. */
+async function sigBookingUrl(adminId: number | null): Promise<string | null> {
+  if (adminId) {
+    const [[p]] = (await pool.query<RowDataPacket[]>(`SELECT slug FROM scheduler_settings WHERE admin_id = ? AND is_enabled = 1 LIMIT 1`, [adminId])) as unknown as [RowDataPacket[]];
+    if (p?.slug) return `${APP_URL}/book/${encodeURIComponent(String(p.slug))}`;
+  }
+  const [[t]] = (await pool.query<RowDataPacket[]>(`SELECT slug FROM booking_teams WHERE is_enabled = 1 ORDER BY id LIMIT 1`)) as unknown as [RowDataPacket[]];
+  return t?.slug ? `${APP_URL}/book/${encodeURIComponent(String(t.slug))}` : null;
+}
+
+/** Build the render input for a staff member or a shared mailbox (draft fields allowed for previews). */
+async function sigInputFor(
+  owner: { kind: "admin"; adminId: number } | { kind: "mailbox"; mailbox: MailboxRow },
+  draft: { design: SigDesign; fields: SigFields },
+  variant: "full" | "short",
+  lang: Lang,
+  company?: SigCompany,
+): Promise<SigInput> {
+  const co = company ?? (await sigCompany());
+  const f = draft.fields;
+  let name = f.name;
+  let email: string | null = null;
+  let photo: string | null = null;
+  let phone = f.phone || null;
+  let bookingAdmin: number | null = null;
+  if (owner.kind === "admin") {
+    const [[a]] = (await pool.query<RowDataPacket[]>(`SELECT first_name, last_name, email, phone, avatar_url FROM admins WHERE id = ?`, [owner.adminId])) as unknown as [RowDataPacket[]];
+    name = name || `${a?.first_name || ""} ${a?.last_name || ""}`.trim();
+    email = a?.email ? String(a.email) : null;
+    photo = a?.avatar_url ? String(a.avatar_url) : null;
+    phone = phone || (a?.phone ? String(a.phone) : null);
+    bookingAdmin = owner.adminId;
+    // Their connected mailbox address beats the sign-in email when they have one.
+    const [[mb]] = (await pool.query<RowDataPacket[]>(`SELECT email FROM mailboxes WHERE owner_admin_id = ? AND status <> 'error' ORDER BY id LIMIT 1`, [owner.adminId])) as unknown as [RowDataPacket[]];
+    if (mb?.email) email = String(mb.email);
+  } else {
+    name = name || String(owner.mailbox.display_name || "Groundwork Capital Group");
+    email = String(owner.mailbox.email);
+  }
+  const legal = lang === "es" ? co.legal_es || co.legal_en : co.legal_en || co.legal_es;
+  return {
+    design: draft.design,
+    variant,
+    lang,
+    name: name || "Groundwork Capital Group",
+    title: (lang === "es" ? f.title_es || f.title_en : f.title_en || f.title_es) || null,
+    phone,
+    email,
+    website: f.website || null,
+    photoUrl: f.show_photo ? photo : null,
+    logoUrl: f.show_logo ? LOGO_URL : null,
+    bookingUrl: f.show_booking ? await sigBookingUrl(bookingAdmin) : null,
+    social: { linkedin: f.linkedin || null, instagram: f.instagram || null, facebook: f.facebook || null },
+    legal: variant === "full" && legal ? legal : null,
+    banner: variant === "full" && co.banner_on && co.banner_image_url ? { imageUrl: co.banner_image_url, linkUrl: co.banner_link_url || null, alt: co.banner_alt || "Groundwork Capital Group" } : null,
+  };
+}
+
+/** Which signature a mailbox uses: its owner's, else the shared box's, else the company default design. */
+async function sigSourceFor(mb: MailboxRow) {
+  if (mb.owner_admin_id) {
+    const row = await loadSigRow("admin", Number(mb.owner_admin_id));
+    if (row) return { owner: { kind: "admin" as const, adminId: Number(mb.owner_admin_id) }, row };
+  } else {
+    const row = await loadSigRow("mailbox", Number(mb.id));
+    if (row) return { owner: { kind: "mailbox" as const, mailbox: mb }, row };
+  }
+  const co = await sigCompany();
+  if (!co.default_design) return null;
+  const row = { design: co.default_design as SigDesign, fields: {}, default_new: "full" as SigVariant, default_reply: "short" as SigVariant };
+  return mb.owner_admin_id ? { owner: { kind: "admin" as const, adminId: Number(mb.owner_admin_id) }, row } : { owner: { kind: "mailbox" as const, mailbox: mb }, row };
+}
+
+/** Signature HTML for one send (null = none). Legacy free-text signature_html is the fallback. */
+async function signatureForSend(mb: MailboxRow, variant: SigVariant, lang: Lang): Promise<string | null> {
+  if (variant === "none") return null;
+  const src = await sigSourceFor(mb);
+  if (src) return renderEmailSignature(await sigInputFor(src.owner, { design: src.row.design, fields: cleanSigFields(src.row.fields) }, variant, lang));
+  return mb.signature_html ? sanitizeEmailHtml(mb.signature_html) : null;
+}
+async function signatureDefaults(mb: MailboxRow): Promise<{ new: SigVariant; reply: SigVariant; designed: boolean }> {
+  const src = await sigSourceFor(mb);
+  return src ? { new: src.row.default_new, reply: src.row.default_reply, designed: true } : { new: mb.signature_html ? "full" : "none", reply: mb.signature_html ? "full" : "none", designed: false };
+}
+
+/** Recipient language from the CRM (any Spanish speaker among them → Spanish). */
+async function recipientLang(emails: string[]): Promise<Lang> {
+  const list = emails.map((x) => normalizeEmail(x)).filter(Boolean).slice(0, 20);
+  if (!list.length) return "en";
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT preferred_language l FROM clients WHERE email IN (?) UNION ALL SELECT preferred_language FROM leads WHERE email IN (?)
+     UNION ALL SELECT preferred_language FROM affiliates WHERE email IN (?) UNION ALL SELECT preferred_language FROM contractors WHERE email IN (?)`,
+    [list, list, list, list],
+  );
+  return rows.some((r) => String(r.l) === "es") ? "es" : "en";
+}
+
 async function sendMailFromMailbox(opts: {
   mailbox: MailboxRow;
   adminId: number | null;
@@ -35976,6 +36226,8 @@ async function sendMailFromMailbox(opts: {
   /** replyToMessageId is forwarded (original + its attachments included) instead of replied to. */
   forward?: boolean;
   attachments?: MailAttachmentIn[];
+  /** Signature for this email (omit = the mailbox defaults: new vs reply, recipient's language). */
+  signature?: { variant?: unknown; lang?: unknown };
 }): Promise<{ ok: true; dry_run: boolean; thread_id: number | null }> {
   const { mailbox: mb } = opts;
   const replyTo = opts.replyToMessageId
@@ -35987,7 +36239,11 @@ async function sendMailFromMailbox(opts: {
   if (!replyTo && !subject) throw new HttpError(400, "validation.mailSubject");
   const bodyHtml = sanitizeEmailHtml(String(opts.html || "")).slice(0, 500_000);
   if (!bodyHtml.replace(/<[^>]+>/g, "").trim()) throw new HttpError(400, "validation.mailBody");
-  const html = mb.signature_html ? `${bodyHtml}<br><br>${sanitizeEmailHtml(mb.signature_html)}` : bodyHtml;
+  const sigDefaults = await signatureDefaults(mb);
+  const variant = sigVariant(opts.signature?.variant, replyTo ? sigDefaults.reply : sigDefaults.new);
+  const sigLang: Lang = opts.signature?.lang === "en" || opts.signature?.lang === "es" ? opts.signature.lang : await recipientLang(opts.to.length ? opts.to : replyTo?.from_email ? [String(replyTo.from_email)] : []);
+  const sig = await signatureForSend(mb, variant, sigLang);
+  const html = sig ? `${bodyHtml}<br><br>${sig}` : bodyHtml;
   let total = 0;
   const attachments = (opts.attachments || []).slice(0, 10).map((a) => {
     const b64 = String(a.base64 || "").replace(/^data:[^,]*,/, "");
@@ -36850,6 +37106,116 @@ function registerMailRoutes(app: Express) {
     }),
   );
 
+// ── Email signatures ──
+  const sigOut = (row: Awaited<ReturnType<typeof loadSigRow>>) =>
+    row ? { design: row.design, fields: cleanSigFields(row.fields), default_new: row.default_new, default_reply: row.default_reply } : null;
+  const sigSave = async (kind: "admin" | "mailbox", id: number, b: Record<string, any>, adminId: number) => {
+    const fields = cleanSigFields(b.fields);
+    await pool.execute(
+      `INSERT INTO email_signatures (owner_kind, owner_id, design, fields_json, default_new, default_reply, updated_by_admin_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE design = VALUES(design), fields_json = VALUES(fields_json), default_new = VALUES(default_new), default_reply = VALUES(default_reply), updated_by_admin_id = VALUES(updated_by_admin_id)`,
+      [kind, id, sigDesign(b.design), JSON.stringify(fields), sigVariant(b.default_new, "full"), sigVariant(b.default_reply, "short"), adminId],
+    );
+  };
+  /** My signature (used on my personal mailbox). */
+  app.get(
+    "/api/admin/me/signature",
+    requireAdmin(),
+    route(async (_req, res) => {
+      const co = await sigCompany();
+      res.json({ ok: true, signature: sigOut(await loadSigRow("admin", portalUser(res).id)), designs: SIG_DESIGNS, company_default: co.default_design || null });
+    }),
+  );
+  app.put(
+    "/api/admin/me/signature",
+    requireAdmin(),
+    route(async (req, res) => {
+      await sigSave("admin", portalUser(res).id, req.body || {}, portalUser(res).id);
+      res.json({ ok: true, signature: sigOut(await loadSigRow("admin", portalUser(res).id)) });
+    }),
+  );
+  /** A shared mailbox's signature (admins with mail.manage). Personal boxes use their owner's. */
+  app.get(
+    "/api/admin/mailboxes/:id/signature",
+    requireAdmin("mail.manage"),
+    route(async (req, res) => {
+      const mb = await loadMailbox(parseId(req.params.id));
+      if (!mb) throw new HttpError(404, "errors.notFound");
+      res.json({ ok: true, signature: sigOut(await loadSigRow("mailbox", Number(mb.id))), kind: mb.kind, owner_admin_id: mb.owner_admin_id });
+    }),
+  );
+  app.put(
+    "/api/admin/mailboxes/:id/signature",
+    requireAdmin("mail.manage"),
+    route(async (req, res) => {
+      const mb = await loadMailbox(parseId(req.params.id));
+      if (!mb) throw new HttpError(404, "errors.notFound");
+      if (mb.owner_admin_id) throw new HttpError(409, "errors.signaturePersonalMailbox");
+      await sigSave("mailbox", Number(mb.id), req.body || {}, portalUser(res).id);
+      res.json({ ok: true, signature: sigOut(await loadSigRow("mailbox", Number(mb.id))) });
+    }),
+  );
+  /** Company: legal line, promo banner, default design (super admins). */
+  app.get(
+    "/api/admin/settings/email-signature",
+    requireAdmin("staff"),
+    route(async (_req, res) => {
+      res.json({ ok: true, company: await sigCompany(), designs: SIG_DESIGNS });
+    }),
+  );
+  app.put(
+    "/api/admin/settings/email-signature",
+    requireAdmin("staff"),
+    route(async (req, res) => {
+      const co = cleanSigCompany(req.body || {});
+      if (co.banner_on && !co.banner_image_url) throw new HttpError(400, "validation.signatureBannerImage");
+      await writeSetting("email_signature_company", JSON.stringify(co));
+      res.json({ ok: true, company: await sigCompany() });
+    }),
+  );
+  /** Live preview of a draft signature (nothing saved). owner: me | mailbox (mail.manage). */
+  app.post(
+    "/api/admin/signatures/preview",
+    requireAdmin(),
+    route(async (req, res) => {
+      const b = req.body || {};
+      const me = portalUser(res);
+      let owner: { kind: "admin"; adminId: number } | { kind: "mailbox"; mailbox: MailboxRow } = { kind: "admin", adminId: me.id };
+      if (b.owner === "mailbox") {
+        if (!adminCan(me.role, "mail.manage")) throw new HttpError(403, "errors.forbidden");
+        const mb = await loadMailbox(parseId(b.mailbox_id));
+        if (!mb) throw new HttpError(404, "errors.notFound");
+        owner = { kind: "mailbox", mailbox: mb };
+      }
+      const lang = asLang(b.lang);
+      const draft = { design: sigDesign(b.design), fields: cleanSigFields(b.fields) };
+      // A company draft (Settings) previews on the caller's own details.
+      const company = b.company && adminCan(me.role, "staff") ? cleanSigCompany(b.company) : undefined;
+      const full = renderEmailSignature(await sigInputFor(owner, draft, "full", lang, company));
+      const short = renderEmailSignature(await sigInputFor(owner, draft, "short", lang, company));
+      res.json({ ok: true, full, short });
+    }),
+  );
+  /** Composer: what this email will be signed with (defaults by new / reply, recipient language) + both renders. */
+  app.post(
+    "/api/admin/mail/signature",
+    anyStaff,
+    route(async (req, res) => {
+      const b = req.body || {};
+      const { mailbox } = await mailboxAccess(portalUser(res), parseId(b.mailbox_id));
+      const defaults = await signatureDefaults(mailbox);
+      const to = Array.isArray(b.to) ? b.to.map(String).slice(0, 20) : [];
+      const lang: Lang = b.lang === "en" || b.lang === "es" ? b.lang : await recipientLang(to);
+      res.json({
+        ok: true,
+        lang,
+        default_variant: b.mode === "reply" ? defaults.reply : defaults.new,
+        designed: defaults.designed,
+        full: await signatureForSend(mailbox, "full", lang),
+        short: await signatureForSend(mailbox, "short", lang),
+      });
+    }),
+  );
   app.post(
     "/api/admin/mail/send",
     anyStaff,
@@ -36869,6 +37235,7 @@ function registerMailRoutes(app: Express) {
         replyAll: b.reply_all === true,
         forward: Boolean(b.forward_message_id),
         attachments: Array.isArray(b.attachments) ? b.attachments : [],
+        signature: b.signature && typeof b.signature === "object" ? b.signature : undefined,
       });
       // Sent: the draft (and its Outlook copy) goes.
       if (b.draft_id) {

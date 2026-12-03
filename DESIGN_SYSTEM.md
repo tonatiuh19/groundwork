@@ -238,6 +238,12 @@ The source of truth is `ADMIN_PERMS` (`shared/api.ts`, mirrored inline in `api/i
 - City → **Documents** tab (staff only, `CityDocumentsPanel`): paper-colored upload card with a dashed drop zone (gold when a file is chosen), type / title / round / submitted-to-city date-time / notes, gold Upload. List rows: icon tile (PDF or image), title, gold pill tags (type, round), "Uploaded Dec 2, 2026, 11:07 AM by …" (Pacific), optional "Submitted to the city …", file name + size, Open and a danger trash (only when allowed); actions wrap under the text on phones.
 - City Pipeline-only accounts (role `city_pipeline`) get a one-item admin shell (City Pipeline); any other admin URL redirects there. Pipeline and city-sheet fields render disabled (`gw-city-readonly` fieldset) and the "Add city" picker is hidden.
 
+### Email signatures
+
+- Five designs (`renderEmailSignature`, email-safe tables, Arial, inline styles): **Classic** (logo or photo + gold left bar), **Modern** (round photo, gold top line), **Bold** (navy card, white name, gold title), **Compact** (one line with gold pipes), **Minimal** (text only). Full adds socials (text links), a gold "Book a call" button, the company legal line (10px gray) and an optional promo banner (max 480px, rounded); **Short** is name · title + phone · booking link with a 2px gold bar.
+- Builder (`SignatureBuilder`, Profile → Email signature and Mail → Mailboxes for shared boxes): design cards with tiny swatches (gold ring when picked), fields, toggles, defaults for new / reply, sticky live preview in a sandboxed iframe with Full / Short and EN / ES pills. Settings → Email signatures (super admins): default design, legal lines, banner, live preview.
+- Composer (`ComposerSignatureBar`): a paper strip under the attachments with Full / Short / None and EN / ES pills and a Preview toggle that expands the rendered signature.
+
 ### AI key health
 
 - Settings → AI (`AiHealthPanel`, `#ai-health`): status line with a colored dot (green Working, red Key invalid / No key, gold Couldn't reach), "checked 5 min ago", Check now button, fix steps when broken. Improve with AI shows a muted "AI offline" badge (tooltip: tell an admin) when the key is dead, instead of "Coming soon"; a working check brings the buttons back in the same session.

@@ -4811,6 +4811,63 @@ paths:
       description: "Per signed / countersigned agreement: event sign-ups (first name + last initial, date, became client) and covered projects (first name + last initial, street name, stage, sq ft, my fee + status)."
       responses:
         "200": { description: "{ ok, agreements: AffiliateProduction[] }" }
+  /api/admin/me/signature:
+    get:
+      summary: "My email signature"
+      tags: [portal-admin]
+      description: "Any staff. { signature: { design (classic | modern | bold | compact | minimal), fields (title_en, title_es, phone, website, show_photo, show_logo, show_booking, linkedin, instagram, facebook), default_new, default_reply (full | short | none) } | null, designs[], company_default }. Used on mailboxes the person owns."
+      responses:
+        "200": { description: "{ ok, signature, designs, company_default }" }
+    put:
+      summary: "Save my email signature"
+      tags: [portal-admin]
+      description: "Body { design, fields, default_new, default_reply }. Links must be https; text is trimmed."
+      responses:
+        "200": { description: "{ ok, signature }" }
+  /api/admin/mailboxes/{id}/signature:
+    get:
+      summary: "A shared mailbox's signature"
+      tags: [portal-admin]
+      description: "Requires `mail.manage`."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ ok, signature, kind, owner_admin_id }" }
+    put:
+      summary: "Save a shared mailbox's signature"
+      tags: [portal-admin]
+      description: "Requires `mail.manage`. Same body as my signature (+ fields.name). 409 errors.signaturePersonalMailbox for personal mailboxes (they use the owner's)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ ok, signature }" }
+  /api/admin/settings/email-signature:
+    get:
+      summary: "Company signature settings"
+      tags: [portal-admin]
+      description: "Requires `staff` (super admin). { legal_en, legal_es, banner_on, banner_image_url, banner_link_url, banner_alt, default_design } (system_settings email_signature_company)."
+      responses:
+        "200": { description: "{ ok, company, designs }" }
+    put:
+      summary: "Save company signature settings"
+      tags: [portal-admin]
+      description: "Requires `staff`. default_design = the design people without their own get ('' = none). Legal line + banner appear under every full signature. 400 validation.signatureBannerImage when the banner is on without an https image."
+      responses:
+        "200": { description: "{ ok, company }" }
+  /api/admin/signatures/preview:
+    post:
+      summary: "Preview a draft signature"
+      tags: [portal-admin]
+      description: "Body { owner: me | mailbox, mailbox_id?, design, fields, lang, company? (super admins) }. Nothing saved. Returns the full and short HTML."
+      responses:
+        "200": { description: "{ ok, full, short }" }
+  /api/admin/mail/signature:
+    post:
+      summary: "Composer: the signature this email will use"
+      tags: [portal-admin]
+      description: "Body { mailbox_id, mode: new | reply, to[], lang? }. Default variant from the sender's settings, language from the recipients in the CRM (any Spanish speaker → es). Returns both renders (null when none is set up). /api/admin/mail/send takes signature: { variant: full | short | none, lang }; without it the same defaults apply."
+      responses:
+        "200": { description: "{ ok, lang, default_variant, designed, full, short }" }
   /api/admin/booking-teams:
     get:
       summary: "Company booking pages (Settings)"
