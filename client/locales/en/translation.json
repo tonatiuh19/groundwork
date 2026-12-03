@@ -5446,7 +5446,8 @@
     "health_missing": "No key set",
     "health_error": "Couldn't reach Anthropic right now",
     "healthChecked": "checked {{when}}",
-    "healthFix": "Create a new key in the Anthropic Console, set ANTHROPIC_API_KEY in Vercel (Production), redeploy, then press Check now."
+    "healthFix": "Create a new key in the Anthropic Console, set ANTHROPIC_API_KEY in Vercel (Production), redeploy, then press Check now.",
+    "typeFirst": "Type a few words first, then AI can polish them."
   },
   "affQr": {
     "title": "QR code",
@@ -5668,6 +5669,10 @@
     "legacy": "Old free-text signature",
     "legacyHint": "Used only when no designed signature is set.",
     "composerLabel": "Signature",
-    "peek": "Preview"
+    "peek": "Preview",
+    "noneYet": "No signature for this mailbox yet.",
+    "createMine": "Create my signature",
+    "createShared": "Set one up in Mail → Mailboxes (edit this mailbox).",
+    "askAdmin": "Ask an admin to set one up for this mailbox."
   }
 }

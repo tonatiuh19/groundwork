@@ -1328,6 +1328,7 @@ export default function AdminConversations() {
         open={showNew}
         titleKey="conversations.newMessage"
         onClose={() => setShowNew(false)}
+        size="lg"
       >
         <div className="space-y-3 max-w-full">
           <p className="text-sm text-muted-foreground">
@@ -1395,7 +1396,8 @@ export default function AdminConversations() {
             disabled={sending}
             sendDisabled={!composeTarget}
             allowInternal={false}
-            defaultTemplatesOpen
+            layout="stacked"
+            focusKey={composeTarget}
             attachment={composeAttachment}
             onAttachmentChange={setComposeAttachment}
             uploadingMedia={uploadingMedia}

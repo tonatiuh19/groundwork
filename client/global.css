@@ -22133,3 +22133,34 @@ button.sc-metric:hover {
 .gw-mail-sigbar__peek { margin-left: auto; }
 .gw-mail-sigbar__peek svg { transition: transform 0.15s ease; }
 .gw-mail-sigbar__peek.is-open svg { transform: rotate(180deg); }
+.gw-mail-sigbar.is-empty { border-style: dashed; }
+
+/* Roomier dialog for writing (New message) */
+.pf-modal.pf-modal--lg {
+  width: min(100%, 40rem);
+  max-height: min(92dvh, 52rem);
+}
+/* Stacked composer: full-width message box, buttons on their own row (dialogs, narrow spaces). */
+.gw-composer--stacked .gw-composer__row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.gw-composer--stacked .gw-composer__input {
+  width: 100%;
+  min-height: 8.5rem;
+  max-height: 22rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+.gw-composer--stacked .gw-composer__actions {
+  justify-content: flex-end;
+}
+.gw-composer--stacked .gw-composer__ai {
+  margin-right: auto;
+}
+@media (max-width: 640px) {
+  .gw-composer--stacked .gw-composer__send {
+    width: auto;
+  }
+}

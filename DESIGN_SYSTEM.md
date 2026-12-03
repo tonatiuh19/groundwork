@@ -242,7 +242,7 @@ The source of truth is `ADMIN_PERMS` (`shared/api.ts`, mirrored inline in `api/i
 
 - Five designs (`renderEmailSignature`, email-safe tables, Arial, inline styles): **Classic** (logo or photo + gold left bar), **Modern** (round photo, gold top line), **Bold** (navy card, white name, gold title), **Compact** (one line with gold pipes), **Minimal** (text only). Full adds socials (text links), a gold "Book a call" button, the company legal line (10px gray) and an optional promo banner (max 480px, rounded); **Short** is name · title + phone · booking link with a 2px gold bar.
 - Builder (`SignatureBuilder`, Profile → Email signature and Mail → Mailboxes for shared boxes): design cards with tiny swatches (gold ring when picked), fields, toggles, defaults for new / reply, sticky live preview in a sandboxed iframe with Full / Short and EN / ES pills. Settings → Email signatures (super admins): default design, legal lines, banner, live preview.
-- Composer (`ComposerSignatureBar`): a paper strip under the attachments with Full / Short / None and EN / ES pills and a Preview toggle that expands the rendered signature.
+- Composer (`ComposerSignatureBar`): a paper strip under the attachments with Full / Short / None and EN / ES pills and a Preview toggle that expands the rendered signature. With no signature set up, the strip stays (dashed border) and says so, with "Create my signature" (own mailbox → Profile) or where an admin sets one for a shared mailbox.
 
 ### AI key health
 

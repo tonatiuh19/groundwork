@@ -15,6 +15,7 @@ export function Modal({
   onClose,
   children,
   initialFocusRef,
+  size = "md",
 }: {
   open: boolean;
   titleKey: string;
@@ -22,6 +23,8 @@ export function Modal({
   children: ReactNode;
   /** When set, focus this element on open instead of the close button. */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** lg: a roomier dialog for writing (e.g. New message). */
+  size?: "md" | "lg";
 }) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -93,7 +96,7 @@ export function Modal({
     >
       <div
         ref={panelRef}
-        className="pf-modal"
+        className={size === "lg" ? "pf-modal pf-modal--lg" : "pf-modal"}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

@@ -5446,7 +5446,8 @@
     "health_missing": "No hay clave",
     "health_error": "No se pudo conectar con Anthropic ahora",
     "healthChecked": "revisado {{when}}",
-    "healthFix": "Cree una clave nueva en la consola de Anthropic, póngala en ANTHROPIC_API_KEY en Vercel (Production), vuelva a desplegar y presione Revisar ahora."
+    "healthFix": "Cree una clave nueva en la consola de Anthropic, póngala en ANTHROPIC_API_KEY en Vercel (Production), vuelva a desplegar y presione Revisar ahora.",
+    "typeFirst": "Escriba unas palabras primero y la IA las mejora."
   },
   "affQr": {
     "title": "Código QR",
@@ -5668,6 +5669,10 @@
     "legacy": "Firma anterior de texto libre",
     "legacyHint": "Solo se usa cuando no hay una firma diseñada.",
     "composerLabel": "Firma",
-    "peek": "Ver"
+    "peek": "Ver",
+    "noneYet": "Este buzón aún no tiene firma.",
+    "createMine": "Crear mi firma",
+    "createShared": "Créela en Correo → Buzones (editar este buzón).",
+    "askAdmin": "Pida a un administrador que cree una para este buzón."
   }
 }

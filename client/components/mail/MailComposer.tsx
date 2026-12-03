@@ -355,7 +355,7 @@ export default function MailComposer({
         ) : null}
         {total > 0 ? <p className="pf-hint">{t("mail.attachTotal", { size: formatBytes(total) })}</p> : null}
         <ErrorNote error={fileError} />
-        {box ? <ComposerSignatureBar mailboxId={box.id} mode={isReply || kind === "forward" ? "reply" : "new"} to={to} value={sigChoice} onChange={setSigChoice} /> : null}
+        {box ? <ComposerSignatureBar mailboxId={box.id} personal={box.kind === "personal"} mode={isReply || kind === "forward" ? "reply" : "new"} to={to} value={sigChoice} onChange={setSigChoice} /> : null}
       </div>
     </SideDrawer>
   );

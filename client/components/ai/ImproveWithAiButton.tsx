@@ -74,7 +74,7 @@ export default function ImproveWithAiButton({
           onClick={() => void run()}
           disabled={disabled || busy || plain.length < 3}
           aria-label={t("ai.improve")}
-          title={t("ai.improveHint")}
+          title={plain.length < 3 ? t("ai.typeFirst") : t("ai.improveHint")}
         >
           {busy ? <Loader2 size={14} className="spin" aria-hidden /> : <Sparkles size={14} aria-hidden />}
           {compact ? null : <span>{busy ? t("ai.improving") : t("ai.improve")}</span>}

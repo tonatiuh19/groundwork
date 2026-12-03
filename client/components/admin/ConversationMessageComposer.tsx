@@ -27,6 +27,10 @@ export type ConversationMediaAttachment = {
 };
 
 interface Props {
+  /** stacked: full-width message box with the buttons on their own row (dialogs, narrow spaces). */
+  layout?: "inline" | "stacked";
+  /** When this changes (e.g. a recipient was picked), the message box gets the focus. */
+  focusKey?: unknown;
   channel: Channel;
   onChannelChange: (ch: Channel) => void;
   body: string;
@@ -72,10 +76,15 @@ export function ConversationMessageComposer({
   onAttachmentChange,
   onPickMedia,
   uploadingMedia,
+  layout = "inline",
+  focusKey,
 }: Props) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focusKey) requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [focusKey]);
   const [cursor, setCursor] = useState(0);
   const [showTpl, setShowTpl] = useState(defaultTemplatesOpen);
 
@@ -151,7 +160,7 @@ export function ConversationMessageComposer({
   }, [channel]);
 
   return (
-    <div className="gw-composer">
+    <div className={layout === "stacked" ? "gw-composer gw-composer--stacked" : "gw-composer"}>
       <div className="gw-composer__channels" role="tablist">
         <button
           type="button"
@@ -289,7 +298,7 @@ export function ConversationMessageComposer({
         <textarea
           ref={textareaRef}
           className="pf-input gw-composer__input"
-          rows={3}
+          rows={layout === "stacked" ? 5 : 3}
           value={body}
           disabled={disabled || sending}
           placeholder={
