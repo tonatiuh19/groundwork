@@ -45,19 +45,20 @@ function blockRemote(html: string): { html: string; blocked: number } {
  * tab) and grows to fit its content, so email styles never leak into the app.
  * Remote images stay hidden until the viewer loads them (or always allows the sender).
  */
-export default function EmailFrame({ html, title, sender }: { html: string; title: string; sender?: string | null }) {
+export default function EmailFrame({ html, title, sender, trusted = false }: { html: string; title: string; sender?: string | null; trusted?: boolean }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(120);
   const senderKey = String(sender || "").toLowerCase();
-  const [show, setShow] = useState(() => Boolean(senderKey && allowedSenders().includes(senderKey)));
+  // Our own sent mail (signature photo, logo) is never a tracking risk: always load it.
+  const [show, setShow] = useState(() => trusted || Boolean(senderKey && allowedSenders().includes(senderKey)));
   const shaped = useMemo(() => (show ? { html, blocked: 0 } : blockRemote(html)), [html, show]);
   const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank">
 <style>
   html,body{margin:0;padding:0;background:#fff;color:#1f2933;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-wrap:anywhere}
   body{padding:2px 2px 8px}
   img{max-width:100%;height:auto}
-  img[data-gw-src]{display:inline-block;min-width:16px;min-height:16px;background:#f1ece1;border-radius:4px}
+  img[data-gw-src]{display:inline-block;min-width:16px;min-height:16px;background:#f1ece1;border-radius:4px;color:transparent;font-size:0;overflow:hidden}
   table{max-width:100%!important}
   pre{white-space:pre-wrap}
   a{color:#9a6b12}

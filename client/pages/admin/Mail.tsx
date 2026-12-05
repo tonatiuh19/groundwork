@@ -652,7 +652,7 @@ function MessageCard({
       </button>
       {expanded ? (
         <div className="gw-mail-msg__body">
-          <EmailFrame html={m.html} title={m.subject || from} sender={m.direction === "inbound" ? m.from_email : null} />
+          <EmailFrame html={m.html} title={m.subject || from} sender={m.direction === "inbound" ? m.from_email : null} trusted={m.direction !== "inbound"} />
           {onForward ? (
             <button type="button" className="gw-linkbtn gw-mail-msg__forward" onClick={onForward}>
               <Forward size={13} aria-hidden /> {t("mail.forward")}

@@ -673,3 +673,5 @@ Weekly A to F scorecards for affiliates and contractors, admins only (super_admi
 ### Mail composer attachments
 
 - Files upload as soon as they're picked (row shows "Uploading…", Send waits). Up to 35 MB attached per email; over that a soft amber `gw-mail-linkmode--warn` box offers "Send as secure download links" (checkbox, wraps on phones). In link mode the email gets a cream "Files" block with one link per file (name + size) above the signature; links last 30 days.
+
+- Mail viewer: remote images stay hidden on received mail until "Load images"; our own sent mail (`trusted`) always loads them, and a hidden image shows as a plain cream box (alt text hidden, never spilling out of a round photo).
