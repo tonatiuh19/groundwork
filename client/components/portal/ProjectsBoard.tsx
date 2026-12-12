@@ -131,8 +131,9 @@ export default function ProjectsBoard({ canWrite }: { canWrite: boolean }) {
   if (loading && BOARD_MILESTONES.every((m) => columns[m].items.length === 0)) {
     return (
       <div className="pf-board pf-board--skeleton" aria-busy="true">
-        {BOARD_MILESTONES.map((m) => (
-          <div key={m} className="pf-board-col">
+        {BOARD_MILESTONES.map((m, i) => (
+          // Phones show only the `is-stage` column; mark the first so the skeleton isn't blank.
+          <div key={m} className={`pf-board-col${i === 0 ? " is-stage" : ""}`}>
             <div className="pf-board-col-head">
               <span className="pf-board-skel-line" />
             </div>
@@ -160,8 +161,8 @@ export default function ProjectsBoard({ canWrite }: { canWrite: boolean }) {
             className={stage === m ? "pf-board-tab is-on" : "pf-board-tab"}
             onClick={() => setStage(m)}
           >
-            {t(`milestone.${m}`)}
-            <span>{columns[m]?.total ?? 0}</span>
+            <span className="pf-board-tab-label">{t(`milestone.${m}`)}</span>
+            <span className="pf-board-tab-count">{columns[m]?.total ?? 0}</span>
           </button>
         ))}
       </div>
@@ -252,6 +253,13 @@ export default function ProjectsBoard({ canWrite }: { canWrite: boolean }) {
                       <p className="pf-board-card-date">
                         {fmt.date(p.milestone_changed_at || p.created_at)}
                       </p>
+                      {canWrite ? (
+                        <BoardMoveSelect
+                          project={p}
+                          disabled={Boolean(movingId)}
+                          onMove={(to) => requestMove(p, to)}
+                        />
+                      ) : null}
                     </article>
                   ))
                 )}
@@ -320,5 +328,54 @@ export default function ProjectsBoard({ canWrite }: { canWrite: boolean }) {
         ) : null}
       </Modal>
     </div>
+  );
+}
+
+/**
+ * Touch screens can't drag cards: a "Move to" picker (shown on phones and coarse
+ * pointers, see `.pf-board-move`) runs the same rules + confirm as a drop.
+ */
+function BoardMoveSelect({
+  project,
+  disabled,
+  onMove,
+}: {
+  project: AdminProject;
+  disabled: boolean;
+  onMove: (to: ProjectMilestone) => void;
+}) {
+  const { t } = useTranslation();
+  const targets = BOARD_MILESTONES.filter(
+    (m) =>
+      m !== project.milestone &&
+      isBoardDropAllowed(project.milestone, m, Boolean(project.contractor_id)),
+  );
+  if (!targets.length) return null;
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+  return (
+    <select
+      className="pf-board-move"
+      value=""
+      disabled={disabled}
+      aria-label={t("admin.boardMoveToAria", { id: project.public_id })}
+      onClick={stop}
+      onKeyDown={stop}
+      onPointerDown={stop}
+      onMouseDown={stop}
+      onTouchStart={stop}
+      onChange={(e) => {
+        const to = e.target.value as ProjectMilestone;
+        if (to) onMove(to);
+      }}
+    >
+      <option value="" disabled>
+        {t("admin.boardMoveTo")}
+      </option>
+      {targets.map((m) => (
+        <option key={m} value={m}>
+          {t(`milestone.${m}`)}
+        </option>
+      ))}
+    </select>
   );
 }

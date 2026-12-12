@@ -1089,6 +1089,8 @@
     "viewList": "Lista",
     "viewBoard": "Tablero",
     "boardEmpty": "No hay proyectos en esta etapa",
+    "boardMoveTo": "Mover a…",
+    "boardMoveToAria": "Mover {{id}} a otra etapa",
     "boardLoadMore": "Cargar {{remaining}} más",
     "boardFilterAffiliate": "Todos los afiliados",
     "boardFilterContractor": "Todos los contratistas",

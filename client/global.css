@@ -4878,6 +4878,18 @@ a.pf-stat:hover {
 .portal-page--board .pf-filters {
   flex: none;
 }
+/* Desktop: the board page is exactly the portal-main height, so the board is
+   bounded and each column scrolls on its own (last card + Load more always
+   reachable, sideways scrollbar on screen). Without a fixed height the page
+   grew to the tallest column and trackpad scrolls latched onto the board's
+   sideways scroller. The board's min-height still lets main scroll on very
+   short windows. Phones use stage tabs + page scroll (≤900px block below). */
+@media (min-width: 901px) {
+  .portal-page--board {
+    height: 100%;
+    min-height: 0;
+  }
+}
 .pf-board-wrap {
   margin-top: 0.25rem;
   flex: 1;
@@ -4891,6 +4903,11 @@ a.pf-stat:hover {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(240px, 280px);
+  /* One row locked to the board's height. Without it the row sizes to the
+     tallest column, `height: 100%` on columns stops binding, and the board's
+     overflow-y clips the bottom cards + "Load more" instead of letting each
+     column body scroll. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 0.9rem;
   overflow-x: auto;
   overflow-y: hidden;
@@ -4975,7 +4992,9 @@ a.pf-stat:hover {
   gap: 0.55rem;
   padding: 0.7rem 0.65rem 0.8rem;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  /* Vertical only: a sideways trackpad swipe over the cards must still reach
+     the board's sideways scroller (plain `contain` swallowed it). */
+  overscroll-behavior-y: contain;
   flex: 1;
   min-height: 0;
   background: #fbf8f2;
@@ -5046,6 +5065,31 @@ a.pf-stat:hover {
   margin: 0.45rem 0 0;
   color: var(--slate);
   font-size: 0.75rem;
+}
+.pf-board-card .pf-badge {
+  /* Long deal statuses ("Not enough equity…") wrap instead of leaving the card. */
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pf-board-move {
+  display: none;
+  width: 100%;
+  margin-top: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #d8ccb7;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+/* Touch screens can't drag: cards get a "Move to" picker instead. */
+@media (max-width: 900px), (pointer: coarse) {
+  .pf-board-move {
+    display: block;
+  }
 }
 .pf-board-card-date {
   margin: 0.35rem 0 0;
@@ -12886,7 +12930,9 @@ a.gw-appt-item__meta {
   /* Kanban → stage tabs + one list. */
   .pf-board-tabs {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+    /* 7.25rem fits the longest stage word ("Financiamiento"); labels may wrap
+       to two lines but the count never gets pushed out. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
     gap: 0.35rem;
     margin-bottom: 0.75rem;
   }
@@ -12906,7 +12952,13 @@ a.gw-appt-item__meta {
     font-weight: 700;
     cursor: pointer;
   }
-  .pf-board-tab span {
+  .pf-board-tab-label {
+    min-width: 0;
+    text-align: left;
+    line-height: 1.15;
+  }
+  .pf-board-tab-count {
+    flex: none;
     padding: 0 0.4rem;
     border-radius: 999px;
     background: #f1e8d4;
@@ -12917,7 +12969,7 @@ a.gw-appt-item__meta {
     border-color: #0e2a4a;
     color: #fff;
   }
-  .pf-board-tab.is-on span {
+  .pf-board-tab.is-on .pf-board-tab-count {
     background: #f3d58c;
     color: #0e2a4a;
   }
@@ -19348,12 +19400,16 @@ button.sc-metric:hover {
   box-shadow: 0 18px 40px rgb(20 30 55 / 0.22);
 }
 .pk-hero__glow {
+  /* Same 22rem glow as before (centre 20% past the right edge, 40% above the
+     top), painted inside the hero so no element sits outside it on phones. */
   position: absolute;
-  inset: -40% -20% auto auto;
-  width: 22rem;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgb(217 164 65 / 0.35), transparent 65%);
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle 15.56rem at calc(120% - 11rem) calc(11rem - 40%),
+    rgb(217 164 65 / 0.35),
+    transparent 65%
+  );
   pointer-events: none;
 }
 .pk-hero__top {
