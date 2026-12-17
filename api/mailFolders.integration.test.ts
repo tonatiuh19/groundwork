@@ -115,4 +115,108 @@ describe.runIf(hasDb)("mail folders and rules (Microsoft 365, fake Graph)", () =
     expect((await request(app).post("/api/admin/mail/rules").set("Cookie", as()).send({ mailbox_id: folderMailboxId, engine: "outlook", name: "x", from: "a", folder_id: folderId })).body.error).toBe("errors.mailRulesPermission");
     graph.noRulesPermission = false;
   });
+
+  // ── Nested folders (Inbox › Cities › Fontana), city contact rules, editing rules, alerts ──
+  const govDomain = `gwmailf${stamp}.gov`;
+  let citiesId = 0;
+  let fontanaFolderId = 0;
+  let cityId = 0;
+
+  it("new folders go under Inbox, nest up to 3 levels, show their path; a parent with subfolders can't be deleted", async () => {
+    const add = (name: string, parent_id?: number) => request(app).post("/api/admin/mail/folders").set("Cookie", as()).send({ mailbox_id: folderMailboxId, name, parent_id });
+    const c = await add("Cities").expect(201);
+    citiesId = c.body.folders.find((f: { name: string }) => f.name === "Cities").id;
+    expect(graph.customFolders(folderBox).find((f) => f.displayName === "Cities")?.parentFolderId).toBe("inbox");
+    const f = await add("Fontana", citiesId).expect(201);
+    const fontana = f.body.folders.find((x: { name: string }) => x.name === "Fontana");
+    fontanaFolderId = fontana.id;
+    expect(fontana).toMatchObject({ parent_id: citiesId, path: ["Cities", "Fontana"], depth: 2 });
+    const p = await add("Plans", fontanaFolderId).expect(201);
+    const plans = p.body.folders.find((x: { name: string }) => x.name === "Plans");
+    expect(plans).toMatchObject({ path: ["Cities", "Fontana", "Plans"], depth: 3 });
+    expect((await add("Too deep", plans.id)).body.error).toBe("validation.mailFolderTooDeep");
+    expect((await request(app).delete(`/api/admin/mail/folders/${citiesId}`).query({ mailbox_id: folderMailboxId }).set("Cookie", as())).body.error).toBe("errors.mailFolderHasSubfolders");
+    // Rediscovery from Outlook keeps the same tree (walks 3 levels down under Inbox).
+    await db.execute(`UPDATE mailboxes SET mail_folders_synced_at = NULL WHERE id = ?`, [folderMailboxId]);
+    await sync();
+    const list = await request(app).get("/api/admin/mail/folders").query({ mailbox_id: folderMailboxId }).set("Cookie", as()).expect(200);
+    expect(list.body.folders.map((x: { path: string[] }) => x.path.join("/"))).toEqual(expect.arrayContaining(["Cities", "Cities/Fontana", "Cities/Fontana/Plans"]));
+    await request(app).delete(`/api/admin/mail/folders/${plans.id}`).query({ mailbox_id: folderMailboxId }).set("Cookie", as()).expect(200);
+  });
+
+  it("CRM rule 'city contact of Fontana' files mail from its saved contacts and same .gov senders; rules can be edited", async () => {
+    cityId = await ins(`INSERT INTO service_cities (name, active, pipeline_stage) VALUES (?, 0, 'target')`, [`${prefix}Fontana`]);
+    const otherCity = await ins(`INSERT INTO service_cities (name, active, pipeline_stage) VALUES (?, 0, 'target')`, [`${prefix}Rialto`]);
+    await ins(`INSERT INTO city_contacts (city_id, kind, name, email) VALUES (?, 'building', 'Building Desk', ?)`, [cityId, `${prefix}desk@${govDomain}`]);
+    await ins(`INSERT INTO city_contacts (city_id, kind, name, email) VALUES (?, 'planning', 'Rialto Planning', ?)`, [otherCity, em("rialto")]);
+    await request(app)
+      .post("/api/admin/mail/rules")
+      .set("Cookie", as())
+      .send({ mailbox_id: folderMailboxId, engine: "crm", name: "Fontana city", person_kind: "city_contact", city_id: cityId, folder_id: fontanaFolderId })
+      .expect(201);
+    graph.receive(folderBox, { from: `${prefix}checker@${govDomain}`, subject: `${prefix}corrections 21` });
+    graph.receive(folderBox, { from: em("rialto"), subject: `${prefix}rialto note` });
+    await sync();
+    expect(await threadBySubject(`${prefix}corrections 21`)).toMatchObject({ filed: 1 });
+    expect(await threadBySubject(`${prefix}rialto note`)).toMatchObject({ filed: 0 });
+    const rules = (await request(app).get("/api/admin/mail/rules").query({ mailbox_id: folderMailboxId }).set("Cookie", as()).expect(200)).body.rules;
+    const crm = rules.find((r: { name: string }) => r.name === "Fontana city");
+    expect(crm).toMatchObject({ person_kind: "city_contact", city_id: cityId, city_name: `${prefix}Fontana`, folder_id: fontanaFolderId });
+    // Edit: any city now, renamed.
+    await request(app)
+      .put(`/api/admin/mail/rules/crm/${crm.id}`)
+      .set("Cookie", as())
+      .send({ mailbox_id: folderMailboxId, name: "Any city", person_kind: "city_contact", city_id: null, folder_id: fontanaFolderId })
+      .expect(200);
+    graph.receive(folderBox, { from: em("rialto"), subject: `${prefix}rialto two` });
+    await sync();
+    expect(await threadBySubject(`${prefix}rialto two`)).toMatchObject({ filed: 1 });
+    expect((await request(app).put(`/api/admin/mail/rules/crm/${crm.id}`).set("Cookie", as()).send({ mailbox_id: folderMailboxId, name: "x", folder_id: fontanaFolderId })).body.error).toBe("validation.mailRule");
+    expect((await request(app).put(`/api/admin/mail/rules/crm/${crm.id}`).set("Cookie", cookies.other).send({ mailbox_id: folderMailboxId, name: "x", subject: "y", folder_id: fontanaFolderId })).status).toBe(403);
+    await request(app).delete(`/api/admin/mail/rules/crm/${crm.id}`).query({ mailbox_id: folderMailboxId }).set("Cookie", as()).expect(200);
+  });
+
+  it("editing an Outlook rule replaces it, so a cleared condition really goes", async () => {
+    await request(app).post("/api/admin/mail/rules").set("Cookie", as()).send({ mailbox_id: folderMailboxId, engine: "outlook", name: "City mail", from: "fontanaca", subject: "ADUPA", folder_id: fontanaFolderId }).expect(201);
+    const before = graph.rulesOf(folderBox).find((r) => r.displayName === "City mail")!;
+    await request(app)
+      .put(`/api/admin/mail/rules/outlook/${before.id}`)
+      .set("Cookie", as())
+      .send({ mailbox_id: folderMailboxId, name: "City mail", subject: "ADUPA", folder_id: fontanaFolderId, mark_read: true })
+      .expect(200);
+    const after = graph.rulesOf(folderBox).filter((r) => r.displayName === "City mail");
+    expect(after).toHaveLength(1);
+    expect(after[0].id).not.toBe(before.id);
+    expect(after[0]).toMatchObject({ sequence: before.sequence, isEnabled: true, conditions: { subjectContains: ["ADUPA"] }, actions: { markAsRead: true } });
+    expect(after[0].conditions.senderContains).toBeUndefined();
+    await request(app).delete(`/api/admin/mail/rules/outlook/${after[0].id}`).query({ mailbox_id: folderMailboxId }).set("Cookie", as()).expect(200);
+  });
+
+  it("alerts: mail an Outlook rule files on arrival still alerts; 'every email' mailboxes alert for anyone", async () => {
+    await db.execute(`UPDATE mailboxes SET created_at = NOW() - INTERVAL 1 DAY WHERE id = ?`, [folderMailboxId]);
+    await db.execute(`INSERT IGNORE INTO mailbox_access (mailbox_id, admin_id, can_send) VALUES (?, ?, 1)`, [folderMailboxId, adminIds.admin]);
+    const bells = async () => Number((await one(`SELECT COUNT(*) n FROM admin_notifications WHERE admin_id = ? AND event_key = 'inbound_email'`, [adminIds.admin])).n);
+    const start = await bells();
+    // Filed into Cities › Fontana before the CRM ever saw it in Inbox (an Outlook rule).
+    const filed = graph.receive(folderBox, { from: `${prefix}desk@${govDomain}`, subject: `${prefix}filed on arrival` });
+    const fontanaGraph = graph.customFolders(folderBox).find((f) => f.displayName === "Fontana")!.id;
+    graph.moveMessage(folderBox, filed.id, fontanaGraph);
+    await sync();
+    expect(await bells()).toBe(start + 1);
+    expect((await one(`SELECT alerted_at FROM mail_messages WHERE subject = ?`, [`${prefix}filed on arrival`])).alerted_at).not.toBeNull();
+    // Unknown sender: nothing until the mailbox alerts on every email.
+    graph.receive(folderBox, { from: em("news"), subject: `${prefix}newsletter one` });
+    await sync();
+    expect(await bells()).toBe(start + 1);
+    const on = await request(app).patch(`/api/admin/mail/mailboxes/${folderMailboxId}`).set("Cookie", as()).send({ alert_all_mail: true }).expect(200);
+    expect(on.body.mailboxes.find((m: { id: number }) => m.id === folderMailboxId).alert_all_mail).toBe(true);
+    graph.receive(folderBox, { from: em("news"), subject: `${prefix}newsletter two` });
+    await sync();
+    expect(await bells()).toBe(start + 2);
+    expect((await request(app).patch(`/api/admin/mail/mailboxes/${folderMailboxId}`).set("Cookie", cookies.other).send({ alert_all_mail: false })).status).toBe(403);
+    await request(app).patch(`/api/admin/mail/mailboxes/${folderMailboxId}`).set("Cookie", as()).send({ alert_all_mail: false }).expect(200);
+    graph.receive(folderBox, { from: em("news"), subject: `${prefix}newsletter three` });
+    await sync();
+    expect(await bells()).toBe(start + 2);
+  });
 });

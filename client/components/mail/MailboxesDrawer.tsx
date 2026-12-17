@@ -14,13 +14,13 @@ import RichEditor from "./RichEditor";
 import { cn } from "@/lib/cn";
 import { formatRelative } from "./mailFormat";
 
-type Draft = Required<Pick<MailboxSaveBody, "display_name" | "kind" | "mail_sync_enabled" | "calendar_sync_enabled">> & {
+type Draft = Required<Pick<MailboxSaveBody, "display_name" | "kind" | "mail_sync_enabled" | "calendar_sync_enabled" | "alert_all_mail">> & {
   email: string;
   owner_admin_id: number | null;
   signature_html: string | null;
   access: MailboxAccessEntry[];
 };
-const blank: Draft = { email: "", display_name: "", kind: "personal", owner_admin_id: null, mail_sync_enabled: true, calendar_sync_enabled: true, signature_html: null, access: [] };
+const blank: Draft = { email: "", display_name: "", kind: "personal", owner_admin_id: null, mail_sync_enabled: true, calendar_sync_enabled: true, alert_all_mail: false, signature_html: null, access: [] };
 
 /** Admin: connect Microsoft 365 mailboxes, who sees them, sync status, signature, pause / disconnect. */
 export default function MailboxesDrawer({ open, onClose, configured, domains }: { open: boolean; onClose: () => void; configured: boolean; domains: string[] }) {
@@ -53,6 +53,7 @@ export default function MailboxesDrawer({ open, onClose, configured, domains }: 
             owner_admin_id: m.owner_admin_id,
             mail_sync_enabled: m.mail_sync_enabled,
             calendar_sync_enabled: m.calendar_sync_enabled,
+            alert_all_mail: m.alert_all_mail,
             signature_html: m.signature_html,
             access: m.access ?? [],
           }
@@ -73,6 +74,7 @@ export default function MailboxesDrawer({ open, onClose, configured, domains }: 
       owner_admin_id: draft.kind === "personal" ? draft.owner_admin_id : null,
       mail_sync_enabled: draft.mail_sync_enabled,
       calendar_sync_enabled: draft.kind === "personal" && draft.calendar_sync_enabled,
+      alert_all_mail: draft.alert_all_mail,
       signature_html: draft.signature_html,
       access: draft.access,
       ...(editing === "new" ? { email: draft.email.trim() } : {}),
@@ -146,6 +148,11 @@ export default function MailboxesDrawer({ open, onClose, configured, domains }: 
           <span>{t("mail.manage.syncCalendar")}</span>
         </label>
       ) : null}
+      <label className="gw-check">
+        <input type="checkbox" checked={draft.alert_all_mail} onChange={(e) => setDraft({ ...draft, alert_all_mail: e.target.checked })} />
+        <span>{t("mail.manage.alertAll")}</span>
+      </label>
+      <p className="pf-hint">{t("mail.manage.alertAllHint")}</p>
       <MultiSearchPicker
         icon={Users}
         label={t("mail.manage.access")}

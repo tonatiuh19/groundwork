@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { MapPin, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { MailRuleEngine } from "@shared/api";
+import type { MailRule, MailRuleEngine } from "@shared/api";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { createMailFolder, createMailRule, deleteMailFolder, deleteMailRule, fetchMailFolders, fetchMailRules, renameMailFolder, toggleMailRule } from "@/store/slices/mailSlice";
+import { createMailFolder, createMailRule, deleteMailFolder, deleteMailRule, fetchMailFolders, fetchMailRules, renameMailFolder, toggleMailRule, updateMailRule } from "@/store/slices/mailSlice";
+import { fetchAdminCities } from "@/store/slices/citiesSlice";
 import { BusyButton, ErrorNote, Modal, SegmentedTabs } from "@/components/portal/kit";
+import { MultiSearchPicker } from "@/components/portal/SearchPickers";
+import { folderLabel } from "./mailFormat";
 
-const PERSON_KINDS = ["any_crm", "client", "lead", "affiliate", "contractor", "contact"];
+const PERSON_KINDS = ["any_crm", "client", "lead", "affiliate", "contractor", "contact", "city_contact"];
+/** New subfolders stay within this many levels (matches the server's MAIL_FOLDER_DEPTH). */
+const MAX_FOLDER_DEPTH = 3;
+const blankRule = { name: "", from: "", subject: "", person_kind: "", city_id: null as number | null, folder_id: "", mark_read: false };
 
 /** Folders and rules for one mailbox. Folders are real Outlook folders; rules run in Outlook or the CRM. */
 export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mailboxId: number; canEdit: boolean; onClose: () => void }) {
@@ -14,42 +20,59 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
   const dispatch = useAppDispatch();
   const folders = useAppSelector((s) => s.mail.folders[mailboxId]) || [];
   const { rules, rulesOutlookError, organizeBusy, organizeError } = useAppSelector((s) => s.mail);
+  const cities = useAppSelector((s) => s.cities.adminList).filter((c) => !c.archived);
   const [tab, setTab] = useState<"folders" | "rules">("folders");
   const [name, setName] = useState("");
+  const [parentId, setParentId] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [engine, setEngine] = useState<MailRuleEngine>("outlook");
-  const [rule, setRule] = useState({ name: "", from: "", subject: "", person_kind: "", folder_id: "", mark_read: false });
+  const [rule, setRule] = useState(blankRule);
+  // The rule being edited (same form as Add; the engine can't change).
+  const [editingRule, setEditingRule] = useState<MailRule | null>(null);
 
   useEffect(() => {
     void dispatch(fetchMailFolders(mailboxId));
     void dispatch(fetchMailRules(mailboxId));
+    void dispatch(fetchAdminCities());
   }, [dispatch, mailboxId]);
 
   const addFolder = async () => {
-    const r = await dispatch(createMailFolder({ mailbox_id: mailboxId, name: name.trim() }));
+    const r = await dispatch(createMailFolder({ mailbox_id: mailboxId, name: name.trim(), parent_id: parentId ? Number(parentId) : null }));
     if (createMailFolder.fulfilled.match(r)) setName("");
   };
-  const addRule = async () => {
-    const r = await dispatch(
-      createMailRule({
-        mailbox_id: mailboxId,
-        engine,
-        name: rule.name.trim(),
-        from: rule.from.trim() || undefined,
-        subject: rule.subject.trim() || undefined,
-        person_kind: engine === "crm" && rule.person_kind ? rule.person_kind : undefined,
-        folder_id: Number(rule.folder_id),
-        mark_read: rule.mark_read,
-      }),
-    );
-    if (createMailRule.fulfilled.match(r)) {
-      setRule({ name: "", from: "", subject: "", person_kind: "", folder_id: "", mark_read: false });
+  const resetRule = () => {
+    setRule(blankRule);
+    setEditingRule(null);
+  };
+  const startEdit = (r: MailRule) => {
+    setEditingRule(r);
+    setEngine(r.engine);
+    setRule({ name: r.name, from: r.from || "", subject: r.subject || "", person_kind: r.person_kind || "", city_id: r.city_id, folder_id: r.folder_id ? String(r.folder_id) : "", mark_read: r.mark_read });
+  };
+  const saveRule = async () => {
+    const body = {
+      mailbox_id: mailboxId,
+      engine,
+      name: rule.name.trim(),
+      from: rule.from.trim() || undefined,
+      subject: rule.subject.trim() || undefined,
+      person_kind: engine === "crm" && rule.person_kind ? rule.person_kind : undefined,
+      city_id: engine === "crm" && rule.person_kind === "city_contact" ? rule.city_id : null,
+      folder_id: Number(rule.folder_id),
+      mark_read: rule.mark_read,
+    };
+    const r = editingRule ? await dispatch(updateMailRule({ ...body, id: editingRule.id })) : await dispatch(createMailRule(body));
+    if (createMailRule.fulfilled.match(r) || updateMailRule.fulfilled.match(r)) {
+      resetRule();
       void dispatch(fetchMailRules(mailboxId));
     }
   };
   const hasCondition = Boolean(rule.from.trim() || rule.subject.trim() || (engine === "crm" && rule.person_kind));
-  const folderName = (id: number | null) => folders.find((f) => f.id === id)?.name || t("mail.organize.unknownFolder");
+  const folderName = (id: number | null) => {
+    const f = folders.find((x) => x.id === id);
+    return f ? folderLabel(f) : t("mail.organize.unknownFolder");
+  };
 
   return (
     <Modal open titleKey="mail.organize.title" onClose={onClose}>
@@ -68,15 +91,30 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
           <>
             <p className="pf-hint">{t("mail.organize.foldersHint")}</p>
             {canEdit ? (
-              <div className="gw-mail-org__add">
-                <input value={name} maxLength={120} placeholder={t("mail.organize.folderName")} aria-label={t("mail.organize.folderName")} onChange={(e) => setName(e.target.value)} />
-                <BusyButton tone="gold" icon={Plus} label={t("mail.organize.addFolder")} busy={organizeBusy} disabled={!name.trim()} onClick={() => void addFolder()} />
+              <div className="gw-mail-org__new">
+                <label className="pf-field">
+                  <span>{t("mail.organize.inside")}</span>
+                  <select value={parentId} onChange={(e) => setParentId(e.target.value)}>
+                    <option value="">{t("mail.organize.insideInbox")}</option>
+                    {folders
+                      .filter((f) => (f.depth || 1) < MAX_FOLDER_DEPTH)
+                      .map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {folderLabel(f)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <div className="gw-mail-org__add">
+                  <input value={name} maxLength={120} placeholder={t("mail.organize.folderName")} aria-label={t("mail.organize.folderName")} onChange={(e) => setName(e.target.value)} />
+                  <BusyButton tone="gold" icon={Plus} label={t("mail.organize.addFolder")} busy={organizeBusy} disabled={!name.trim()} onClick={() => void addFolder()} />
+                </div>
               </div>
             ) : null}
             {!folders.length ? <p className="pf-hint">{t("mail.organize.noFolders")}</p> : null}
             <ul className="gw-mail-org__list">
               {folders.map((f) => (
-                <li key={f.id}>
+                <li key={f.id} data-depth={Math.min(f.depth || 1, MAX_FOLDER_DEPTH)}>
                   {editing === f.id ? (
                     <div className="gw-mail-org__add">
                       <input value={editName} maxLength={120} aria-label={t("mail.organize.folderName")} onChange={(e) => setEditName(e.target.value)} />
@@ -126,9 +164,10 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
             {rulesOutlookError ? <p className="gw-qr-warn">{t(rulesOutlookError)}</p> : null}
             {canEdit && folders.length ? (
               <div className="pf-form">
+                {editingRule ? <p className="gw-mail-org__editing">{t("mail.organize.editingRule", { name: editingRule.name })}</p> : null}
                 <label className="pf-field">
                   <span>{t("mail.organize.engine")}</span>
-                  <select value={engine} onChange={(e) => setEngine(e.target.value as MailRuleEngine)}>
+                  <select value={engine} disabled={Boolean(editingRule)} onChange={(e) => setEngine(e.target.value as MailRuleEngine)}>
                     <option value="outlook">{t("mail.organize.engineOutlook")}</option>
                     <option value="crm">{t("mail.organize.engineCrm")}</option>
                   </select>
@@ -149,7 +188,7 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
                 {engine === "crm" ? (
                   <label className="pf-field">
                     <span>{t("mail.organize.personKind")}</span>
-                    <select value={rule.person_kind} onChange={(e) => setRule({ ...rule, person_kind: e.target.value })}>
+                    <select value={rule.person_kind} onChange={(e) => setRule({ ...rule, person_kind: e.target.value, city_id: e.target.value === "city_contact" ? rule.city_id : null })}>
                       <option value="">{t("mail.organize.anyone")}</option>
                       {PERSON_KINDS.map((k) => (
                         <option key={k} value={k}>
@@ -158,6 +197,22 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
                       ))}
                     </select>
                   </label>
+                ) : (
+                  <p className="pf-hint">{t("mail.organize.outlookNoCity")}</p>
+                )}
+                {engine === "crm" && rule.person_kind === "city_contact" ? (
+                  <div className="pf-field">
+                    <MultiSearchPicker
+                      icon={MapPin}
+                      label={t("mail.organize.city")}
+                      items={cities.map((c) => ({ id: c.id, label: c.name }))}
+                      selected={rule.city_id ? [rule.city_id] : []}
+                      onToggle={(id) => setRule({ ...rule, city_id: rule.city_id === id ? null : id })}
+                      placeholder={t("cities.search")}
+                      empty={t("cities.none")}
+                    />
+                    <small className="pf-hint">{t("mail.organize.cityHint")}</small>
+                  </div>
                 ) : null}
                 <label className="pf-field">
                   <span>{t("mail.organize.moveTo")}</span>
@@ -165,7 +220,7 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
                     <option value="">{t("mail.organize.chooseFolder")}</option>
                     {folders.map((f) => (
                       <option key={f.id} value={f.id}>
-                        {f.name}
+                        {folderLabel(f)}
                       </option>
                     ))}
                   </select>
@@ -175,7 +230,19 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
                   <span>{t("mail.organize.markRead")}</span>
                 </label>
                 <div className="pf-actions">
-                  <BusyButton tone="gold" icon={Plus} label={t("mail.organize.addRule")} busy={organizeBusy} disabled={!rule.name.trim() || !rule.folder_id || !hasCondition} onClick={() => void addRule()} />
+                  {editingRule ? (
+                    <button type="button" className="pf-btn" onClick={resetRule}>
+                      {t("pf.cancel")}
+                    </button>
+                  ) : null}
+                  <BusyButton
+                    tone="gold"
+                    icon={editingRule ? Save : Plus}
+                    label={t(editingRule ? "mail.organize.saveRule" : "mail.organize.addRule")}
+                    busy={organizeBusy}
+                    disabled={!rule.name.trim() || !rule.folder_id || !hasCondition}
+                    onClick={() => void saveRule()}
+                  />
                 </div>
               </div>
             ) : null}
@@ -191,6 +258,7 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
                       {r.from ? ` · ${t("mail.organize.fromContains")}: ${r.from}` : ""}
                       {r.subject ? ` · ${t("mail.organize.subjectContains")}: ${r.subject}` : ""}
                       {r.person_kind ? ` · ${t(`mail.organize.person_${r.person_kind}`)}` : ""}
+                      {r.city_name ? ` · ${r.city_name}` : ""}
                       {` · ${folderName(r.folder_id)}`}
                     </small>
                   </span>
@@ -205,12 +273,16 @@ export default function MailOrganizeModal({ mailboxId, canEdit, onClose }: { mai
                           void dispatch(fetchMailRules(mailboxId));
                         }}
                       />
+                      <button type="button" className="pf-icon-btn" aria-label={t("mail.organize.edit", { name: r.name })} onClick={() => startEdit(r)}>
+                        <Pencil size={14} />
+                      </button>
                       <button
                         type="button"
                         className="pf-icon-btn"
                         aria-label={t("mail.organize.delete", { name: r.name })}
                         onClick={async () => {
                           await dispatch(deleteMailRule({ engine: r.engine, id: r.id, mailbox_id: mailboxId }));
+                          if (editingRule?.id === r.id) resetRule();
                           void dispatch(fetchMailRules(mailboxId));
                         }}
                       >

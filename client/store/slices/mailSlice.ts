@@ -11,6 +11,7 @@ import type {
   MailSendBody,
   MailCustomFolder,
   MailRule,
+  MailRuleSaveBody,
   MailRuleEngine,
   MailStatus,
   MailThread,
@@ -73,15 +74,14 @@ export const updateMailThread = createApiThunk<{ thread: MailThread }, { id: num
 
 type FoldersPayload = { folders: MailCustomFolder[] };
 export const fetchMailFolders = createApiThunk<FoldersPayload, number>("mail/folders", "admin", async (mailbox_id) => (await api.get("/admin/mail/folders", { params: { mailbox_id } })).data);
-export const createMailFolder = createApiThunk<FoldersPayload, { mailbox_id: number; name: string }>("mail/folderCreate", "admin", async (body) => (await api.post("/admin/mail/folders", body)).data);
+export const createMailFolder = createApiThunk<FoldersPayload, { mailbox_id: number; name: string; parent_id?: number | null }>("mail/folderCreate", "admin", async (body) => (await api.post("/admin/mail/folders", body)).data);
 export const renameMailFolder = createApiThunk<FoldersPayload, { id: number; mailbox_id: number; name: string }>("mail/folderRename", "admin", async ({ id, ...body }) => (await api.patch(`/admin/mail/folders/${id}`, body)).data);
 export const deleteMailFolder = createApiThunk<FoldersPayload, { id: number; mailbox_id: number }>("mail/folderDelete", "admin", async ({ id, mailbox_id }) => (await api.delete(`/admin/mail/folders/${id}`, { params: { mailbox_id } })).data);
 export const moveMailThread = createApiThunk<{ thread: MailThread }, { id: number; folder_id: number | null }>("mail/moveThread", "admin", async ({ id, folder_id }) => (await api.post(`/admin/mail/threads/${id}/move`, { folder_id })).data);
 export const fetchMailRules = createApiThunk<{ rules: MailRule[]; outlook_error: string | null }, number>("mail/rules", "admin", async (mailbox_id) => (await api.get("/admin/mail/rules", { params: { mailbox_id } })).data);
-export const createMailRule = createApiThunk<{ ok: true }, { mailbox_id: number; engine: MailRuleEngine; name: string; from?: string; subject?: string; person_kind?: string; folder_id: number; mark_read: boolean }>(
-  "mail/ruleCreate",
-  "admin",
-  async (body) => (await api.post("/admin/mail/rules", body)).data,
+export const createMailRule = createApiThunk<{ ok: true }, MailRuleSaveBody>("mail/ruleCreate", "admin", async (body) => (await api.post("/admin/mail/rules", body)).data);
+export const updateMailRule = createApiThunk<{ ok: true }, MailRuleSaveBody & { id: string }>("mail/ruleUpdate", "admin", async ({ id, engine, ...body }) =>
+  (await api.put(`/admin/mail/rules/${engine}/${encodeURIComponent(id)}`, body)).data,
 );
 export const toggleMailRule = createApiThunk<{ ok: true }, { engine: MailRuleEngine; id: string; mailbox_id: number; active: boolean }>("mail/ruleToggle", "admin", async ({ engine, id, ...body }) => (await api.patch(`/admin/mail/rules/${engine}/${encodeURIComponent(id)}`, body)).data);
 export const deleteMailRule = createApiThunk<{ ok: true }, { engine: MailRuleEngine; id: string; mailbox_id: number }>("mail/ruleDelete", "admin", async ({ engine, id, mailbox_id }) => (await api.delete(`/admin/mail/rules/${engine}/${encodeURIComponent(id)}`, { params: { mailbox_id } })).data);
@@ -408,7 +408,7 @@ const slice = createSlice({
       .addCase(fetchLastEmail.fulfilled, (s, a) => {
         s.lastEmail[a.meta.arg] = a.payload.last_email;
       });
-    const organizeWrites = [createMailFolder, renameMailFolder, deleteMailFolder, createMailRule, toggleMailRule, deleteMailRule] as const;
+    const organizeWrites = [createMailFolder, renameMailFolder, deleteMailFolder, createMailRule, updateMailRule, toggleMailRule, deleteMailRule] as const;
     b.addMatcher(isAnyOf(fetchMailFolders.fulfilled, createMailFolder.fulfilled, renameMailFolder.fulfilled, deleteMailFolder.fulfilled), (s, a) => {
       const arg = a.meta.arg as number | { mailbox_id: number };
       s.folders[typeof arg === "number" ? arg : arg.mailbox_id] = a.payload.folders;

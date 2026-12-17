@@ -2273,6 +2273,8 @@ export interface Mailbox {
   status: "active" | "paused" | "error";
   mail_sync_enabled: boolean;
   calendar_sync_enabled: boolean;
+  /** Bell + text for every inbound email, not only CRM people and city contacts. */
+  alert_all_mail: boolean;
   signature_html: string | null;
   last_mail_sync_at: string | null;
   last_calendar_sync_at: string | null;
@@ -2333,6 +2335,12 @@ export interface MailAttachment {
 export interface MailCustomFolder {
   id: number;
   name: string;
+  /** Mirrored parent folder (null = directly under Inbox or the mailbox root). */
+  parent_id: number | null;
+  /** Names from the top folder down, e.g. ["Cities", "Fontana"]; the list comes sorted by it. */
+  path: string[];
+  /** 1 = top folder; new subfolders only go up to 3 levels. */
+  depth: number;
   thread_count: number;
   unread: number;
 }
@@ -2344,9 +2352,23 @@ export interface MailRule {
   from: string | null;
   subject: string | null;
   person_kind: string | null;
+  /** person_kind city_contact: only this City Pipeline city (null = any city). */
+  city_id: number | null;
+  city_name: string | null;
   folder_id: number | null;
   mark_read: boolean;
   active: boolean;
+}
+export interface MailRuleSaveBody {
+  mailbox_id: number;
+  engine: MailRuleEngine;
+  name: string;
+  from?: string;
+  subject?: string;
+  person_kind?: string;
+  city_id?: number | null;
+  folder_id: number;
+  mark_read: boolean;
 }
 export type MailFolder = "inbox" | "sent" | "all" | "archived";
 export interface MailThreadsQuery {
@@ -2409,6 +2431,7 @@ export interface MailboxSaveBody {
   owner_admin_id?: number | null;
   mail_sync_enabled?: boolean;
   calendar_sync_enabled?: boolean;
+  alert_all_mail?: boolean;
   signature_html?: string | null;
   status?: "active" | "paused";
   access?: MailboxAccessEntry[];

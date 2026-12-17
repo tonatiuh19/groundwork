@@ -298,7 +298,8 @@
     "appointmentCity": "Elige la ciudad para una Reunión con la ciudad o una Presentación.",
     "signatureBannerImage": "Agregue el enlace de la imagen del banner (https) o apague el banner.",
     "officePhoneRequired": "Escriba el teléfono de la oficina (10 dígitos). Aparece en todos los correos y en el sitio web.",
-    "officeAddressRequired": "Escriba la dirección de la oficina. Aparece en las firmas, los PDF y el sitio web."
+    "officeAddressRequired": "Escriba la dirección de la oficina. Aparece en las firmas, los PDF y el sitio web.",
+    "mailFolderTooDeep": "Las carpetas pueden tener hasta 3 niveles. Elige una carpeta más arriba."
   },
   "errors": {
     "mailFileExpired": "Este enlace de descarga ya venció. Pide al remitente uno nuevo.",
@@ -479,7 +480,8 @@
     "addendumNotOpen": "Este anexo no está abierto para firmar.",
     "aiKeyInvalid": "La clave de IA no funciona. Avise a un administrador.",
     "aiKeyMissing": "La IA aún no está configurada. Avise a un administrador.",
-    "signaturePersonalMailbox": "Los buzones personales usan la firma de su dueño (Perfil → Firma de correo)."
+    "signaturePersonalMailbox": "Los buzones personales usan la firma de su dueño (Perfil → Firma de correo).",
+    "mailFolderHasSubfolders": "Primero elimina o mueve las carpetas que tiene dentro."
   },
   "getCreditReport": {
     "metaTitle": "Reporte de crédito gratis · Sin afectar su puntaje",
@@ -845,7 +847,8 @@
     "sectionGrow": "Crecer",
     "sectionInbox": "Bandeja",
     "sectionPeople": "Personas",
-    "sectionProjects": "Proyectos y dinero",
+    "sectionProjects": "Proyectos",
+    "sectionMoney": "Dinero",
     "sectionSetup": "Ajustes",
     "qrCodes": "Códigos QR",
     "scorecards": "Scorecards",
@@ -1336,7 +1339,7 @@
       "duplicate_blocked": "Registro duplicado bloqueado",
       "affiliate_onboarding": "Acuerdo / W-9 de afiliado enviado",
       "line_needs_owner": "Línea telefónica sin dueño",
-      "inbound_email": "Correo de personas del CRM",
+      "inbound_email": "Correo de personas del CRM y contactos de ciudades",
       "scorecard_alert": "Alerta de scorecard",
       "city_partner": "Socios de Ciudad (firmas, W-9, solicitudes de ciudad, reuniones)",
       "ai_key_alert": "La clave de IA no funciona"
@@ -4003,7 +4006,9 @@
       "sharedWith_other": "Compartido con {{count}}",
       "authDelegated": "Conectado por su dueño",
       "authApp": "Acceso de la organización",
-      "emailHintAny": "Cualquier buzón del Microsoft 365 de la organización."
+      "emailHintAny": "Cualquier buzón del Microsoft 365 de la organización.",
+      "alertAll": "Texto y campana para cada correo",
+      "alertAllHint": "Apagado: avisa solo por correos de personas del CRM y contactos de ciudades. Encendido: cada correo nuevo avisa al dueño (buzones compartidos: a todos con acceso), incluidos boletines. La preferencia de Correo entrante de cada persona sigue aplicando."
     },
     "connectMicrosoft": "Conectar con Microsoft",
     "connectHint": "Inicia sesión con tu cuenta de Microsoft de trabajo o personal. Solo tu propio buzón y calendario se comparten con el CRM, y puedes desconectarlo cuando quieras.",
@@ -4046,7 +4051,7 @@
       "folders": "Carpetas",
       "rules": "Reglas",
       "myFolders": "Mis carpetas",
-      "foldersHint": "Son carpetas reales de Outlook, así que coinciden en ambos lados. Las carpetas que ya tienes en Outlook también aparecen aquí.",
+      "foldersHint": "Son carpetas reales de Outlook, así que coinciden en ambos lados. Las carpetas nuevas van dentro de Recibidos; elige una carpeta en \"Dentro de\" para anidarla (hasta 3 niveles, p. ej. Ciudades › Fontana). Las carpetas que ya tienes en Outlook también aparecen aquí.",
       "folderName": "Nombre de la carpeta",
       "addFolder": "Agregar carpeta",
       "noFolders": "Aún no hay carpetas.",
@@ -4077,7 +4082,17 @@
       "needFolder": "Primero crea una carpeta y luego agrega una regla.",
       "ruleOn": "Encender o apagar {{name}}",
       "moved": "Movido",
-      "threadCount": "Conversaciones: {{count}}"
+      "threadCount": "Conversaciones: {{count}}",
+      "inside": "Dentro de",
+      "insideInbox": "Recibidos",
+      "person_city_contact": "Un contacto de ciudad (City Pipeline)",
+      "city": "Ciudad",
+      "cityHint": "Coincide con los contactos guardados en la página de la ciudad en City Pipeline, y con remitentes nuevos de la misma dirección .gov (p. ej. @fontanaca.gov). Déjalo vacío para cualquier ciudad.",
+      "anyCity": "Cualquier ciudad",
+      "edit": "Editar {{name}}",
+      "editingRule": "Editando {{name}}",
+      "saveRule": "Guardar regla",
+      "outlookNoCity": "El tipo de remitente (personas del CRM, contactos de ciudad) solo funciona en reglas del CRM."
     }
   },
   "notifyRouting": {

@@ -162,8 +162,9 @@ export default function PortalShell({
         <div
           key={item.to}
           className="portal-nav-link portal-nav-link--locked"
-          title={tip}
           aria-disabled="true"
+          aria-describedby={`${navId}-lock-${item.to}`}
+          tabIndex={0}
         >
           <item.icon size={17} strokeWidth={1.7} />
           <span>{t(item.labelKey)}</span>
@@ -172,7 +173,7 @@ export default function PortalShell({
             className="portal-nav-lock-icon"
             aria-hidden
           />
-          <span className="portal-nav-lock-tooltip" role="tooltip">
+          <span id={`${navId}-lock-${item.to}`} className="portal-nav-lock-tooltip" role="tooltip">
             {tip}
           </span>
         </div>

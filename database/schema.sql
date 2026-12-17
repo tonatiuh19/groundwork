@@ -1903,6 +1903,7 @@ CREATE TABLE IF NOT EXISTS `mailboxes` (
   `status` ENUM('active','paused','error') NOT NULL DEFAULT 'active',
   `mail_sync_enabled` TINYINT(1) NOT NULL DEFAULT 1,
   `calendar_sync_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `alert_all_mail` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Bell + text for every inbound email, not only CRM people / city contacts',
   `mail_delta_inbox` TEXT DEFAULT NULL COMMENT 'Graph delta/next link for Inbox',
   `mail_delta_sent` TEXT DEFAULT NULL COMMENT 'Graph delta/next link for Sent Items',
   `signature_html` TEXT DEFAULT NULL,
@@ -2016,7 +2017,8 @@ CREATE TABLE IF NOT EXISTS `mail_rules` (
   `name` VARCHAR(160) NOT NULL,
   `from_contains` VARCHAR(255) DEFAULT NULL,
   `subject_contains` VARCHAR(255) DEFAULT NULL,
-  `person_kind` ENUM('any_crm','client','lead','affiliate','contractor','contact') DEFAULT NULL,
+  `person_kind` ENUM('any_crm','client','lead','affiliate','contractor','contact','city_contact') DEFAULT NULL,
+  `city_id` INT UNSIGNED DEFAULT NULL COMMENT 'person_kind city_contact: only this city (NULL = any city)',
   `folder_id` INT UNSIGNED NOT NULL,
   `mark_read` TINYINT(1) NOT NULL DEFAULT 0,
   `active` TINYINT(1) NOT NULL DEFAULT 1,
@@ -2701,6 +2703,8 @@ ALTER TABLE `service_cities` ADD COLUMN `intel_sources` TEXT DEFAULT NULL;
 ALTER TABLE `service_cities` ADD COLUMN `intel_verified_at` DATETIME DEFAULT NULL;
 ALTER TABLE `service_cities` ADD COLUMN `intel_verified_by_admin_id` INT UNSIGNED DEFAULT NULL;
 ALTER TABLE `service_cities` ADD COLUMN `archived_at` DATETIME DEFAULT NULL COMMENT 'Hidden everywhere, history kept (20261102_120000_city_archive.sql)';
+-- Mail rules that match one city's contacts (20261216_190000_mail_alert_all_city_rules.sql)
+ALTER TABLE `mail_rules` ADD CONSTRAINT `fk_mail_rules_city` FOREIGN KEY (`city_id`) REFERENCES `service_cities` (`id`) ON DELETE CASCADE;
 ALTER TABLE `projects` ADD COLUMN `funds_received_on` DATE DEFAULT NULL COMMENT 'Starts City Partner fees (due +5 days)';
 
 -- Scorecards (Admin -> Scorecards, SCORECARD_ENABLED)

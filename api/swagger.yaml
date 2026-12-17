@@ -486,14 +486,14 @@ paths:
       parameters:
         - { name: mailbox_id, in: query, required: true, schema: { type: integer } }
       responses:
-        "200": { description: "{ ok, folders: [{ id, name, thread_count, unread }] }" }
+        "200": { description: "{ ok, folders: [{ id, name, parent_id, path[], depth, thread_count, unread }] } sorted by path (Inbox children and top-level folders are depth 1)" }
     post:
-      summary: "Create a folder in Outlook"
+      summary: "Create a folder in Outlook (under Inbox, or inside another folder)"
       tags: [portal-admin]
-      description: "Needs send access to the mailbox. Body { mailbox_id, name }."
+      description: "Needs send access to the mailbox. Body { mailbox_id, name, parent_id? }. No parent = under Inbox. Up to 3 levels (Inbox › Cities › Fontana)."
       responses:
         "201": { description: "{ ok, folders }" }
-        "400": { description: "validation.mailFolderName" }
+        "400": { description: "validation.mailFolderName | validation.mailFolderTooDeep" }
         "409": { description: "errors.mailFolderExists" }
   /api/admin/mail/folders/{id}:
     patch:
@@ -512,7 +512,7 @@ paths:
         - { name: mailbox_id, in: query, required: true, schema: { type: integer } }
       responses:
         "200": { description: "{ ok, folders }" }
-        "409": { description: "errors.mailFolderNotEmpty" }
+        "409": { description: "errors.mailFolderNotEmpty | errors.mailFolderHasSubfolders" }
   /api/admin/mail/threads/{id}/move:
     post:
       summary: "File a thread in a folder (folder_id null = back to Inbox)"
@@ -533,12 +533,24 @@ paths:
     post:
       summary: "Create a rule"
       tags: [portal-admin]
-      description: "Body { mailbox_id, engine: outlook|crm, name, from?, subject?, person_kind? (crm), folder_id, mark_read? }. At least one condition. Outlook rules need MailboxSettings.ReadWrite."
+      description: "Body { mailbox_id, engine: outlook|crm, name, from?, subject?, person_kind? (crm: any_crm | client | lead | affiliate | contractor | contact | city_contact), city_id? (city_contact: one City Pipeline city, null = any), folder_id, mark_read? }. At least one condition. City contacts = saved city_contacts emails or senders at the same .gov domain. Outlook rules need MailboxSettings.ReadWrite."
       responses:
         "201": { description: "{ ok }" }
         "400": { description: "validation.mailRule" }
         "409": { description: "errors.mailRulesPermission" }
   /api/admin/mail/rules/{engine}/{id}:
+    put:
+      summary: "Edit a rule"
+      tags: [portal-admin]
+      description: "Same body as create (engine comes from the path). CRM rules update in place; Outlook rules are replaced (new rule at the same sequence and on/off state, then the old one is deleted) so cleared conditions really go."
+      parameters:
+        - { name: engine, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "{ ok }" }
+        "400": { description: "validation.mailRule | validation.invalidField" }
+        "404": { description: "errors.notFound" }
+        "409": { description: "errors.mailRulesPermission" }
     patch:
       summary: "Turn a rule on or off"
       tags: [portal-admin]
@@ -3656,7 +3668,7 @@ paths:
     post:
       summary: "Connect a Microsoft 365 mailbox"
       tags: [portal-admin]
-      description: "Perm mail.manage. Body { email, kind personal|shared, owner_admin_id (personal), display_name?, mail_sync_enabled?, calendar_sync_enabled?, signature_html?, access?: [{admin_id, can_send}] }. Only MAIL_ALLOWED_DOMAINS (default groundworkcapitalgroup.com; "*" = any mailbox in the tenant). Probes Graph (inbox + calendar) before saving, then runs the first sync."
+      description: "Perm mail.manage. Body { email, kind personal|shared, owner_admin_id (personal), display_name?, mail_sync_enabled?, calendar_sync_enabled?, alert_all_mail? (bell + text for every inbound email, not only CRM people / city contacts), signature_html?, access?: [{admin_id, can_send}] }. Only MAIL_ALLOWED_DOMAINS (default groundworkcapitalgroup.com; "*" = any mailbox in the tenant). Probes Graph (inbox + calendar) before saving, then runs the first sync."
       responses:
         "201": { description: "{ ok, id, sync, mailboxes[] }" }
         "400": { description: "validation.mailboxDomain | validation.mailboxOwner | errors.mailboxNotFound | errors.mailboxAccessDenied" }

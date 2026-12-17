@@ -176,12 +176,18 @@ export function makeFakeGraph(mailboxes: string[]) {
       if (!known.has(mb)) throw graphError(404, "ErrorInvalidUser", "The requested user is invalid.");
       const rest = parts.slice(2);
       // Custom folders
-      if (rest[0] === "mailFolders" && rest.length === 1 && method === "GET") return { value: customOf(mb).map(({ messages: _m, ...f }) => f) };
-      if (rest[0] === "mailFolders" && rest[2] === "childFolders") return { value: [] };
-      if (rest[0] === "mailFolders" && rest.length === 1 && method === "POST") {
-        if (customOf(mb).some((f) => f.displayName === body.displayName)) throw graphError(409, "ErrorFolderExists", "exists");
-        const f = { id: `folder-${seq++}`, displayName: body.displayName, parentFolderId: "root", childFolderCount: 0, messages: [] as FakeMessage[] };
+      // Custom folders are one flat list; parentFolderId "root" = top level, "inbox" = under Inbox, else a folder id.
+      if (rest[0] === "mailFolders" && rest.length === 1 && method === "GET") return { value: customOf(mb).filter((f) => f.parentFolderId === "root").map(({ messages: _m, ...f }) => f) };
+      if (rest[0] === "mailFolders" && rest[2] === "childFolders" && method === "GET") {
+        return { value: customOf(mb).filter((f) => f.parentFolderId === rest[1]).map(({ messages: _m, ...f }) => f) };
+      }
+      if (rest[0] === "mailFolders" && ((rest.length === 1 && method === "POST") || (rest[2] === "childFolders" && method === "POST"))) {
+        const parent = rest.length === 1 ? "root" : rest[1];
+        if (customOf(mb).some((f) => f.parentFolderId === parent && f.displayName === body.displayName)) throw graphError(409, "ErrorFolderExists", "exists");
+        const f = { id: `folder-${seq++}`, displayName: body.displayName, parentFolderId: parent, childFolderCount: 0, messages: [] as FakeMessage[] };
         customOf(mb).push(f);
+        const up = customOf(mb).find((x) => x.id === parent);
+        if (up) up.childFolderCount++;
         return { id: f.id, displayName: f.displayName, parentFolderId: f.parentFolderId };
       }
       if (rest[0] === "mailFolders" && rest.length === 2 && method === "PATCH") {

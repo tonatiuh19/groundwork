@@ -40,3 +40,6 @@ export function initialsOf(name: string | null | undefined, email?: string | nul
   const parts = src.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
   return ((parts[0]?.[0] || "?") + (parts[1]?.[0] || "")).toUpperCase();
 }
+
+/** "Cities › Fontana": a mail folder's full path for pickers and lists. */
+export const folderLabel = (f: { name: string; path?: string[] }) => (f.path?.length ? f.path.join(" › ") : f.name);

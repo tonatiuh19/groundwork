@@ -6538,17 +6538,18 @@ a.pf-stat:hover {
 
 /* ── Conversations nav lock + hub ─────────────────────────────────────────── */
 .portal-nav-link--locked {
+  /* Dimmed by colour, not opacity: opacity would fade the tooltip too and trap
+     it under the next links (it creates a stacking context). */
   position: relative;
-  opacity: 0.55;
   cursor: not-allowed;
-  color: rgb(255 255 255 / 0.55);
+  color: rgb(255 255 255 / 0.3);
   border-color: transparent;
   user-select: none;
 }
 .portal-nav-link--locked:hover,
 .portal-nav-link--locked:focus-visible {
-  opacity: 0.85;
-  color: rgb(255 255 255 / 0.78);
+  z-index: 41;
+  color: rgb(255 255 255 / 0.66);
   background: rgb(217 164 65 / 0.1);
   border-color: rgb(217 164 65 / 0.28);
   outline: none;
@@ -6556,15 +6557,17 @@ a.pf-stat:hover {
 .portal-nav-lock-icon {
   margin-left: auto;
   color: var(--gold);
+  opacity: 0.6;
   flex-shrink: 0;
 }
 .portal-nav-lock-tooltip {
+  /* Under the link, inside the sidebar: the sidebar scrolls (overflow-y: auto),
+     which clips anything placed beside it, so a side tooltip never showed. */
   position: absolute;
-  left: calc(100% + 0.55rem);
-  top: 50%;
-  transform: translateY(-50%) translateX(-4px);
-  min-width: 12rem;
-  max-width: 16rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  top: calc(100% + 0.35rem);
+  transform: translateY(-4px);
   padding: 0.55rem 0.7rem;
   background: var(--ink);
   color: #fff;
@@ -6583,7 +6586,7 @@ a.pf-stat:hover {
 .portal-nav-link--locked:hover .portal-nav-lock-tooltip,
 .portal-nav-link--locked:focus-visible .portal-nav-lock-tooltip {
   opacity: 1;
-  transform: translateY(-50%) translateX(0);
+  transform: translateY(0);
 }
 .portal-nav-badge {
   margin-left: auto;
@@ -7135,18 +7138,6 @@ a.pf-stat:hover {
   margin-bottom: 0.75rem;
 }
 @media (max-width: 900px) {
-  .portal-nav-lock-tooltip {
-    left: 0.5rem;
-    right: 0.5rem;
-    top: calc(100% + 0.35rem);
-    transform: translateY(-4px);
-    max-width: none;
-    min-width: 0;
-  }
-  .portal-nav-link--locked:hover .portal-nav-lock-tooltip,
-  .portal-nav-link--locked:focus-visible .portal-nav-lock-tooltip {
-    transform: translateY(0);
-  }
   /* Fill remaining flex height under the 3.5rem mobile top bar (drawer shell). */
   .portal-main:has(.gw-conv-page) {
     flex: 1 1 auto;
@@ -17386,6 +17377,30 @@ a.gw-appt-item__meta {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+}
+/* New folder: "Inside" picker (Inbox or a folder) + name. Nested folders indent per level (max 3). */
+.gw-mail-org__new {
+  display: grid;
+  gap: 0.5rem;
+}
+.gw-mail-org__list li[data-depth="2"] {
+  padding-inline-start: 1rem;
+}
+.gw-mail-org__list li[data-depth="3"] {
+  padding-inline-start: 2rem;
+}
+.gw-mail-org__list li[data-depth="2"] .gw-mail-org__main strong::before,
+.gw-mail-org__list li[data-depth="3"] .gw-mail-org__main strong::before {
+  content: "└ ";
+  opacity: 0.45;
+}
+.gw-mail-org__editing {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 8px;
+  background: rgb(217 164 65 / 0.14);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .gw-deal-textnote {
   display: grid;

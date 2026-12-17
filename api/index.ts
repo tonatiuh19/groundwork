@@ -34981,6 +34981,7 @@ type MailboxRow = RowDataPacket & {
   status: "active" | "paused" | "error";
   mail_sync_enabled: number;
   calendar_sync_enabled: number;
+  alert_all_mail?: number;
   mail_delta_inbox: string | null;
   mail_delta_sent: string | null;
   signature_html: string | null;
@@ -35266,7 +35267,32 @@ async function moveMailMessage(m: RowDataPacket, email: string, dest: { graph_id
 type MailFolderRow = RowDataPacket & { id: number; graph_id: string; delta_link: string | null };
 const MAIL_SYSTEM_FOLDERS = ["inbox", "sentitems", "drafts", "deleteditems", "junkemail", "outbox", "archive", "conversationhistory", "clutter", "recoverableitemsdeletions", "scheduled", "searchfolders", "syncissues"];
 
-/** Mirror the mailbox's own Outlook folders (top level + one level down). Hourly unless forced. */
+/** How deep folders go (Inbox › Cities › Fontana = 3) and how many one mailbox mirrors. */
+const MAIL_FOLDER_DEPTH = 3;
+const MAIL_FOLDER_MAX = 300;
+
+export type MailFolderNode = { id: number; graph_id: string; parent_graph_id: string | null; name: string };
+/**
+ * Folder tree for pickers (pure): each folder's path from its top known folder, parent id, depth, sorted by
+ * path. A parent we don't mirror (Inbox, the mailbox root) makes it a top folder.
+ */
+export function mailFolderTree(rows: MailFolderNode[]): Array<MailFolderNode & { parent_id: number | null; path: string[]; depth: number }> {
+  const byGraph = new Map(rows.map((r) => [r.graph_id, r]));
+  const out = rows.map((r) => {
+    const path = [r.name];
+    let cur = r;
+    for (let i = 0; i < 10 && cur.parent_graph_id && byGraph.has(cur.parent_graph_id); i++) {
+      cur = byGraph.get(cur.parent_graph_id)!;
+      if (cur === r) break;
+      path.unshift(cur.name);
+    }
+    const parent = r.parent_graph_id ? byGraph.get(r.parent_graph_id) : undefined;
+    return { ...r, parent_id: parent && parent !== r ? parent.id : null, path, depth: path.length };
+  });
+  return out.sort((a, b) => a.path.join("\u0000").localeCompare(b.path.join("\u0000"), undefined, { sensitivity: "base" }));
+}
+
+/** Mirror the mailbox's own Outlook folders (top level and under Inbox, MAIL_FOLDER_DEPTH levels). Hourly unless forced. */
 async function discoverMailFolders(mb: MailboxRow, force = false): Promise<void> {
   if (!force) {
     const [[r]] = (await pool.query<RowDataPacket[]>(
@@ -35286,17 +35312,24 @@ async function discoverMailFolders(mb: MailboxRow, force = false): Promise<void>
   const pick = "$top=100&$select=id,displayName,parentFolderId,childFolderCount";
   const top: any[] = (await graph("GET", `${user}/mailFolders?${pick}`))?.value || [];
   const found: any[] = [];
+  // Walk down to MAIL_FOLDER_DEPTH levels (Inbox › Cities › Fontana), capped so a huge tree can't stall a sync.
+  const walk = async (parentId: string, depth: number): Promise<void> => {
+    if (depth > MAIL_FOLDER_DEPTH || found.length >= MAIL_FOLDER_MAX) return;
+    const kids: any[] = (await graph("GET", `${user}/mailFolders/${encodeURIComponent(parentId)}/childFolders?${pick}`).catch(() => null))?.value || [];
+    for (const k of kids) {
+      if (system.has(String(k.id)) || found.length >= MAIL_FOLDER_MAX) continue;
+      found.push(k);
+      if (Number(k.childFolderCount) > 0) await walk(String(k.id), depth + 1);
+    }
+  };
+  for (const f of top) {
+    if (!f.displayName || system.has(String(f.id)) || found.length >= MAIL_FOLDER_MAX) continue;
+    found.push(f);
+    if (Number(f.childFolderCount) > 0) await walk(String(f.id), 2);
+  }
   // Folders under Inbox are the common place for filing, so look there even though Inbox is a system folder.
   const inboxId = (await graph("GET", `${user}/mailFolders/inbox?$select=id`).catch(() => null))?.id;
-  const roots = [...top];
-  if (inboxId && !roots.some((f) => f.id === inboxId)) roots.push({ id: inboxId, childFolderCount: 1 });
-  for (const f of roots) {
-    if (f.displayName && !system.has(String(f.id))) found.push(f);
-    if (Number(f.childFolderCount) > 0 && (!system.has(String(f.id)) || f.id === inboxId)) {
-      const kids: any[] = (await graph("GET", `${user}/mailFolders/${encodeURIComponent(String(f.id))}/childFolders?${pick}`).catch(() => null))?.value || [];
-      found.push(...kids.filter((k) => !system.has(String(k.id))));
-    }
-  }
+  if (inboxId) await walk(String(inboxId), 1);
   const ids = found.map((f) => String(f.id).slice(0, 255));
   for (const f of found) {
     await pool.execute(
@@ -35333,6 +35366,25 @@ async function syncCustomMailFolders(mb: MailboxRow): Promise<void> {
   }
 }
 
+export type MailRuleConditions = { from_contains: string | null; subject_contains: string | null; person_kind: string | null; city_id: number | null };
+export type MailRuleMessage = { from_email: string | null; from_name: string | null; subject: string | null; match_kind: string | null; city_ids: number[] };
+
+/**
+ * Does a CRM mail rule match this email? (pure) Every condition set must hold: from / subject contain
+ * (case-insensitive), sender kind (any CRM person, one CRM kind, or a City Pipeline contact of any city or
+ * one city: saved address or same .gov domain).
+ */
+export function mailRuleMatches(r: MailRuleConditions, m: MailRuleMessage): boolean {
+  const from = `${m.from_email || ""} ${m.from_name || ""}`.toLowerCase();
+  const subject = String(m.subject || "").toLowerCase();
+  if (r.from_contains && !from.includes(String(r.from_contains).toLowerCase())) return false;
+  if (r.subject_contains && !subject.includes(String(r.subject_contains).toLowerCase())) return false;
+  if (!r.person_kind) return true;
+  if (r.person_kind === "any_crm") return Boolean(m.match_kind);
+  if (r.person_kind === "city_contact") return r.city_id ? m.city_ids.includes(Number(r.city_id)) : m.city_ids.length > 0;
+  return m.match_kind === r.person_kind;
+}
+
 /** CRM mail rules, on newly synced inbox mail: first match files it. Never breaks a sync. */
 async function applyMailRules(mb: MailboxRow, messageIds: number[]): Promise<void> {
   if (!messageIds.length) return;
@@ -35348,15 +35400,16 @@ async function applyMailRules(mb: MailboxRow, messageIds: number[]): Promise<voi
       [messageIds],
     );
     const touched: number[] = [];
+    const cities = rules.some((r) => r.person_kind === "city_contact") ? await cityContactsByEmail(msgs.map((m) => String(m.from_email || ""))) : new Map<string, CityEmailMatch>();
     for (const m of msgs) {
-      const from = `${m.from_email || ""} ${m.from_name || ""}`.toLowerCase();
-      const subject = String(m.subject || "").toLowerCase();
-      const rule = rules.find(
-        (r) =>
-          (!r.from_contains || from.includes(String(r.from_contains).toLowerCase())) &&
-          (!r.subject_contains || subject.includes(String(r.subject_contains).toLowerCase())) &&
-          (!r.person_kind || (r.person_kind === "any_crm" ? Boolean(m.match_kind) : m.match_kind === r.person_kind)),
-      );
+      const msg: MailRuleMessage = {
+        from_email: m.from_email,
+        from_name: m.from_name,
+        subject: m.subject,
+        match_kind: m.match_kind ?? null,
+        city_ids: cities.get(normalizeEmail(m.from_email))?.city_ids ?? [],
+      };
+      const rule = rules.find((r) => mailRuleMatches(r as unknown as MailRuleConditions, msg));
       if (!rule) continue;
       if (!(await moveMailMessage(m, mb.email, { graph_id: String(rule.folder_graph_id), id: Number(rule.folder_id) }))) continue;
       if (Number(rule.mark_read)) {
@@ -35372,37 +35425,105 @@ async function applyMailRules(mb: MailboxRow, messageIds: number[]): Promise<voi
   }
 }
 
+export type CityContactRef = { email: string; name: string; city: string; city_id: number };
+export type CityEmailMatch = { name: string | null; city: string; city_ids: number[]; exact: boolean };
+
+/** The sender's domain when it can stand for a city: government (.gov) domains only, never public mail. */
+export function cityAlertDomain(email: unknown): string | null {
+  const e = normalizeEmail(email);
+  const at = e.lastIndexOf("@");
+  const domain = at > 0 ? e.slice(at + 1) : "";
+  return /^[a-z0-9.-]+\.gov$/.test(domain) ? domain : null;
+}
+
 /**
- * New email from a CRM person: bell + text to the mailbox owner (shared: everyone given access),
- * following each person's Inbound email preferences. Once per message; never for the first backfill.
+ * Which saved City Pipeline contact (or city) an inbound sender belongs to (pure). An exact saved address
+ * wins (first in the list = oldest); otherwise a .gov sender matches the cities whose saved contacts use
+ * the same domain (e.g. a new plan checker at @fontanaca.gov). A domain saved on several cities names them all.
+ */
+export function cityEmailAlertMatch(sender: unknown, contacts: CityContactRef[]): CityEmailMatch | null {
+  const e = normalizeEmail(sender);
+  if (!e) return null;
+  const exact = contacts.find((c) => normalizeEmail(c.email) === e);
+  if (exact) return { name: exact.name.trim() || null, city: exact.city, city_ids: [exact.city_id], exact: true };
+  const domain = cityAlertDomain(e);
+  if (!domain) return null;
+  const same = contacts.filter((c) => cityAlertDomain(c.email) === domain);
+  if (!same.length) return null;
+  return { name: null, city: [...new Set(same.map((c) => c.city))].join(" / "), city_ids: [...new Set(same.map((c) => c.city_id))], exact: false };
+}
+
+/** City Pipeline matches for inbound email alerts (archived cities skipped), keyed by normalized sender. */
+async function cityContactsByEmail(emails: string[]): Promise<Map<string, CityEmailMatch>> {
+  const keys = [...new Set(emails.map(normalizeEmail).filter(Boolean))];
+  const out = new Map<string, CityEmailMatch>();
+  if (!keys.length) return out;
+  const domains = [...new Set(keys.map(cityAlertDomain).filter((d): d is string => Boolean(d)))];
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT LOWER(TRIM(cc.email)) AS email, cc.name, sc.name AS city, sc.id AS city_id
+     FROM city_contacts cc JOIN service_cities sc ON sc.id = cc.city_id
+     WHERE sc.archived_at IS NULL AND cc.email IS NOT NULL
+       AND (LOWER(TRIM(cc.email)) IN (?) OR SUBSTRING_INDEX(LOWER(TRIM(cc.email)), '@', -1) IN (?))
+     ORDER BY cc.id`,
+    [keys, domains.length ? domains : [""]],
+  );
+  const contacts = rows.map((r) => ({ email: String(r.email), name: String(r.name || ""), city: String(r.city), city_id: Number(r.city_id) }));
+  for (const k of keys) {
+    const m = cityEmailAlertMatch(k, contacts);
+    if (m) out.set(k, m);
+  }
+  return out;
+}
+
+/**
+ * New email from a CRM person or a City Pipeline contact (a saved address, or a new sender at the same .gov
+ * domain as one, e.g. a building department):
+ * bell + text to the mailbox owner (shared: everyone given access), following each person's Inbound email
+ * preferences. Once per message; never for the first backfill. A CRM match wins over a city contact.
  */
 async function alertInboundEmail(mb: MailboxRow, messageIds: number[]): Promise<void> {
   if (!messageIds.length) return;
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT m.id, m.thread_id, m.subject, m.body_preview, m.from_email, m.from_name, t.match_kind, t.match_name
+      `SELECT m.id, m.thread_id, m.subject, m.body_preview, m.from_email, m.from_name, t.match_kind, t.match_name, b.alert_all_mail
        FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id JOIN mailboxes b ON b.id = m.mailbox_id
-       WHERE m.id IN (?) AND m.direction = 'inbound' AND m.alerted_at IS NULL AND t.match_kind IS NOT NULL
+       WHERE m.id IN (?) AND m.direction = 'inbound' AND m.alerted_at IS NULL
          AND m.sent_at >= GREATEST(b.created_at, NOW() - INTERVAL 6 HOUR)`,
       [messageIds],
     );
-    if (!rows.length) return;
-    await pool.query(`UPDATE mail_messages SET alerted_at = NOW() WHERE id IN (?)`, [rows.map((r) => r.id)]);
-    for (const email of new Set(rows.map((r) => String(r.from_email || "")).filter(Boolean))) await onFlowPersonReplied({ email });
+    const cityContacts = await cityContactsByEmail(rows.filter((r) => !r.match_kind).map((r) => String(r.from_email || "")));
+    // "Every email" mailboxes (Mail → Mailboxes) alert for anyone; otherwise CRM people and city contacts only.
+    const alertRows = rows.filter((r) => r.match_kind || cityContacts.has(normalizeEmail(r.from_email)) || Number(r.alert_all_mail) === 1);
+    if (!alertRows.length) return;
+    await pool.query(`UPDATE mail_messages SET alerted_at = NOW() WHERE id IN (?)`, [alertRows.map((r) => r.id)]);
+    // Automations only run for CRM people; a city contact is never enrolled in one.
+    for (const email of new Set(alertRows.filter((r) => r.match_kind).map((r) => String(r.from_email || "")).filter(Boolean))) await onFlowPersonReplied({ email });
     const [people] = await pool.query<RowDataPacket[]>(
       mb.kind === "shared"
         ? `SELECT a.id, a.email, a.first_name, a.phone, a.preferred_language, a.notification_prefs_json FROM mailbox_access x JOIN admins a ON a.id = x.admin_id WHERE x.mailbox_id = ? AND a.status = 'active'`
         : `SELECT a.id, a.email, a.first_name, a.phone, a.preferred_language, a.notification_prefs_json FROM admins a WHERE a.id = ? AND a.status = 'active'`,
       [mb.kind === "shared" ? mb.id : mb.owner_admin_id ?? 0],
     );
-    for (const r of rows) {
-      const who = String(r.match_name || r.from_name || r.from_email || "").trim();
+    for (const r of alertRows) {
+      const city = r.match_kind ? null : cityContacts.get(normalizeEmail(r.from_email)) ?? null;
+      const who = String(r.match_name || city?.name || r.from_name || r.from_email || "").trim();
+      // Exact saved contact: "(Fontana city contact)"; same .gov domain only: "(Fontana city)".
       const link = `${APP_URL}/admin/mail?folder=all&thread=${Number(r.thread_id)}`;
       for (const a of people) {
         const prefs = parseAdminNotificationPrefs(a.notification_prefs_json);
         const es = a.preferred_language === "es";
         const kind = { client: ["client", "cliente"], lead: ["lead", "prospecto"], affiliate: ["affiliate", "afiliado"], contractor: ["contractor", "contratista"], contact: ["contact", "contacto"] }[String(r.match_kind)] ?? ["contact", "contacto"];
-        const title = es ? `Correo de ${who} (${kind[1]})` : `Email from ${who} (${kind[0]})`;
+        const title = !r.match_kind && !city
+          ? es
+            ? `Correo de ${who}`
+            : `Email from ${who}`
+          : city
+          ? es
+            ? `Correo de ${who} (${city.exact ? "contacto de la ciudad de" : "ciudad de"} ${city.city})`
+            : `Email from ${who} (${city.city} ${city.exact ? "city contact" : "city"})`
+          : es
+            ? `Correo de ${who} (${kind[1]})`
+            : `Email from ${who} (${kind[0]})`;
         const preview = String(r.subject || r.body_preview || "").slice(0, 200);
         if (adminNotifyPrefOn(prefs, "in_app", "inbound_email")) {
           const id = await insertAdminInAppNotification({ adminId: Number(a.id), adminEmail: a.email ?? null, eventKey: "inbound_email", title, body: preview, linkUrl: link });
@@ -35539,7 +35660,8 @@ async function syncMailFolder(
       if (up) {
         touched.push(up.threadId);
         upserted++;
-        if (up.inserted && folder === "inbox") fresh.push(up.messageId);
+        // New mail in Inbox or a custom folder (an Outlook rule can file it before Inbox ever sees it).
+        if (up.inserted && folder !== "sent") fresh.push(up.messageId);
       }
     }
     if (res["@odata.nextLink"]) {
@@ -35553,7 +35675,7 @@ async function syncMailFolder(
   await saveDelta(link);
   await recomputeMailThreads(touched);
   await alertInboundEmail(mb, fresh);
-  await applyMailRules(mb, fresh);
+  if (folder === "inbox") await applyMailRules(mb, fresh);
   return { upserted, removed, done };
 }
 
@@ -36693,6 +36815,7 @@ function mapMailbox(m: RowDataPacket, extra: { unread?: number; can_send?: boole
     status: String(m.status) as "active" | "paused" | "error",
     mail_sync_enabled: Number(m.mail_sync_enabled) === 1,
     calendar_sync_enabled: Number(m.calendar_sync_enabled) === 1,
+    alert_all_mail: Number(m.alert_all_mail) === 1,
     signature_html: m.signature_html ? String(m.signature_html) : null,
     last_mail_sync_at: isoDate(m.last_mail_sync_at),
     last_calendar_sync_at: isoDate(m.last_calendar_sync_at),
@@ -36866,8 +36989,8 @@ function registerMailRoutes(app: Express) {
         throw new HttpError(400, mailGraphErrorKey(e));
       }
       const [ins] = await pool.execute<ResultSetHeader>(
-        `INSERT INTO mailboxes (email, display_name, kind, owner_admin_id, mail_sync_enabled, calendar_sync_enabled, signature_html, created_by_admin_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO mailboxes (email, display_name, kind, owner_admin_id, mail_sync_enabled, calendar_sync_enabled, alert_all_mail, signature_html, created_by_admin_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           email,
           String(b.display_name || "").trim().slice(0, 200) || null,
@@ -36875,6 +36998,7 @@ function registerMailRoutes(app: Express) {
           ownerId,
           mailOn ? 1 : 0,
           calOn ? 1 : 0,
+          b.alert_all_mail ? 1 : 0,
           b.signature_html ? sanitizeEmailHtml(String(b.signature_html)).slice(0, 20000) : null,
           portalUser(res).id,
         ],
@@ -36901,6 +37025,7 @@ function registerMailRoutes(app: Express) {
       if (b.owner_admin_id !== undefined) (sets.push("owner_admin_id = ?"), params.push(b.owner_admin_id ? parseId(b.owner_admin_id) : null));
       if (b.mail_sync_enabled !== undefined) (sets.push("mail_sync_enabled = ?"), params.push(b.mail_sync_enabled ? 1 : 0));
       if (b.calendar_sync_enabled !== undefined) (sets.push("calendar_sync_enabled = ?"), params.push(b.calendar_sync_enabled ? 1 : 0));
+      if (b.alert_all_mail !== undefined) (sets.push("alert_all_mail = ?"), params.push(b.alert_all_mail ? 1 : 0));
       if (b.signature_html !== undefined) (sets.push("signature_html = ?"), params.push(b.signature_html ? sanitizeEmailHtml(String(b.signature_html)).slice(0, 20000) : null));
       if (b.status !== undefined) {
         if (!["active", "paused"].includes(String(b.status))) throw new HttpError(400, "validation.invalidField");
@@ -37126,12 +37251,14 @@ function registerMailRoutes(app: Express) {
   };
   const listFolders = async (mailboxId: number) => {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT f.id, f.name, (SELECT COUNT(DISTINCT m.thread_id) FROM mail_messages m WHERE m.mail_folder_id = f.id) AS thread_count,
+      `SELECT f.id, f.name, f.graph_id, f.parent_graph_id, (SELECT COUNT(DISTINCT m.thread_id) FROM mail_messages m WHERE m.mail_folder_id = f.id) AS thread_count,
          (SELECT COUNT(*) FROM mail_messages m WHERE m.mail_folder_id = f.id AND m.is_read = 0) AS unread
-       FROM mail_folders f WHERE f.mailbox_id = ? ORDER BY f.name`,
+       FROM mail_folders f WHERE f.mailbox_id = ?`,
       [mailboxId],
     );
-    return rows.map((r) => ({ id: Number(r.id), name: String(r.name), thread_count: Number(r.thread_count), unread: Number(r.unread) }));
+    const counts = new Map(rows.map((r) => [Number(r.id), { thread_count: Number(r.thread_count), unread: Number(r.unread) }]));
+    const tree = mailFolderTree(rows.map((r) => ({ id: Number(r.id), graph_id: String(r.graph_id), parent_graph_id: r.parent_graph_id ? String(r.parent_graph_id) : null, name: String(r.name) })));
+    return tree.map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id, path: f.path, depth: f.depth, ...counts.get(f.id)! }));
   };
   const mailWriteError = (e: unknown, fallback: string) => {
     if (e instanceof HttpError) return e;
@@ -37157,8 +37284,16 @@ function registerMailRoutes(app: Express) {
       const id = parseId(req.body?.mailbox_id);
       const mb = await sendableMailbox(portalUser(res), id);
       const name = folderName(req.body?.name);
+      // New folders go under Inbox, or inside another folder (parent_id) while the tree stays MAIL_FOLDER_DEPTH deep.
+      let parentGraph = "inbox";
+      if (req.body?.parent_id) {
+        const parent = await folderIn(id, parseId(req.body.parent_id));
+        const depth = (await listFolders(id)).find((x) => x.id === Number(parent.id))?.depth ?? 1;
+        if (depth >= MAIL_FOLDER_DEPTH) throw new HttpError(400, "validation.mailFolderTooDeep");
+        parentGraph = String(parent.graph_id);
+      }
       try {
-        const f = await graph("POST", `${gUser(mb.email)}/mailFolders`, { displayName: name });
+        const f = await graph("POST", `${gUser(mb.email)}/mailFolders/${encodeURIComponent(parentGraph)}/childFolders`, { displayName: name });
         await pool.execute(`INSERT INTO mail_folders (mailbox_id, graph_id, parent_graph_id, name) VALUES (?, ?, ?, ?)`, [id, String(f.id).slice(0, 255), f.parentFolderId ? String(f.parentFolderId).slice(0, 255) : null, name]);
       } catch (e) {
         throw mailWriteError(e, "errors.mailFolderFailed");
@@ -37193,6 +37328,9 @@ function registerMailRoutes(app: Express) {
       const f = await folderIn(mailboxId, parseId(req.params.id));
       const [[used]] = (await pool.query<RowDataPacket[]>(`SELECT 1 AS x FROM mail_messages WHERE mail_folder_id = ? LIMIT 1`, [f.id])) as unknown as [RowDataPacket[]];
       if (used) throw new HttpError(409, "errors.mailFolderNotEmpty");
+      // Deleting a parent in Outlook takes its subfolders (and their mail) with it.
+      const [[kid]] = (await pool.query<RowDataPacket[]>(`SELECT 1 AS x FROM mail_folders WHERE mailbox_id = ? AND parent_graph_id = ? LIMIT 1`, [mailboxId, f.graph_id])) as unknown as [RowDataPacket[]];
+      if (kid) throw new HttpError(409, "errors.mailFolderHasSubfolders");
       try {
         await graph("DELETE", `${gUser(mb.email)}/mailFolders/${encodeURIComponent(String(f.graph_id))}`);
       } catch (e) {
@@ -37230,9 +37368,34 @@ function registerMailRoutes(app: Express) {
     from: r.from_contains ? String(r.from_contains) : null,
     subject: r.subject_contains ? String(r.subject_contains) : null,
     person_kind: r.person_kind ? String(r.person_kind) : null,
+    city_id: r.city_id != null ? Number(r.city_id) : null,
+    city_name: r.city_name ? String(r.city_name) : null,
     folder_id: Number(r.folder_id),
     mark_read: Number(r.mark_read) === 1,
     active: Number(r.active) === 1,
+  });
+  // One validator for create + edit. City conditions are CRM-only (Outlook doesn't know the City Pipeline).
+  const ruleInput = async (b: any, mailboxId: number) => {
+    const engine = b.engine === "outlook" ? "outlook" : b.engine === "crm" ? "crm" : null;
+    const name = String(b.name ?? "").trim().slice(0, 160);
+    const from = String(b.from ?? "").trim().slice(0, 255) || null;
+    const subject = String(b.subject ?? "").trim().slice(0, 255) || null;
+    const kinds = ["any_crm", "client", "lead", "affiliate", "contractor", "contact", "city_contact"];
+    const person = engine === "crm" && kinds.includes(String(b.person_kind)) ? String(b.person_kind) : null;
+    let cityId: number | null = null;
+    if (person === "city_contact" && b.city_id) {
+      cityId = parseId(b.city_id);
+      const [[c]] = (await pool.query<RowDataPacket[]>(`SELECT id FROM service_cities WHERE id = ? AND archived_at IS NULL`, [cityId])) as unknown as [RowDataPacket[]];
+      if (!c) throw new HttpError(400, "validation.invalidField");
+    }
+    if (!engine || !name || (!from && !subject && !person)) throw new HttpError(400, "validation.mailRule");
+    const f = await folderIn(mailboxId, parseId(b.folder_id));
+    return { engine, name, from, subject, person, cityId, f, markRead: Boolean(b.mark_read) };
+  };
+  const outlookRuleBody = (x: { name: string; from: string | null; subject: string | null; f: RowDataPacket; markRead: boolean }) => ({
+    displayName: x.name,
+    conditions: { ...(x.from ? { senderContains: [x.from] } : {}), ...(x.subject ? { subjectContains: [x.subject] } : {}) },
+    actions: { moveToFolder: String(x.f.graph_id), ...(x.markRead ? { markAsRead: true } : {}), stopProcessingRules: true },
   });
   const rulesPath = (mb: { email: string }) => `${gUser(mb.email)}/mailFolders/inbox/messageRules`;
   const rulesError = (e: unknown) => {
@@ -37248,7 +37411,10 @@ function registerMailRoutes(app: Express) {
     route(async (req, res) => {
       const id = parseId(req.query.mailbox_id);
       const { mailbox } = await mailboxAccess(portalUser(res), id);
-      const [crm] = await pool.query<RowDataPacket[]>(`SELECT * FROM mail_rules WHERE mailbox_id = ? ORDER BY id`, [id]);
+      const [crm] = await pool.query<RowDataPacket[]>(
+        `SELECT r.*, c.name AS city_name FROM mail_rules r LEFT JOIN service_cities c ON c.id = r.city_id WHERE r.mailbox_id = ? ORDER BY r.id`,
+        [id],
+      );
       const [folders] = await pool.query<RowDataPacket[]>(`SELECT id, graph_id FROM mail_folders WHERE mailbox_id = ?`, [id]);
       const byGraph = new Map(folders.map((f) => [String(f.graph_id), Number(f.id)]));
       let outlook: unknown[] = [];
@@ -37262,6 +37428,8 @@ function registerMailRoutes(app: Express) {
           from: x.conditions?.senderContains?.[0] ?? null,
           subject: x.conditions?.subjectContains?.[0] ?? null,
           person_kind: null,
+          city_id: null,
+          city_name: null,
           folder_id: byGraph.get(String(x.actions?.moveToFolder)) ?? null,
           mark_read: Boolean(x.actions?.markAsRead),
           active: Boolean(x.isEnabled),
@@ -37280,35 +37448,54 @@ function registerMailRoutes(app: Express) {
       const b = req.body || {};
       const mailboxId = parseId(b.mailbox_id);
       const mb = await sendableMailbox(portalUser(res), mailboxId);
-      const engine = b.engine === "outlook" ? "outlook" : b.engine === "crm" ? "crm" : null;
-      const name = String(b.name ?? "").trim().slice(0, 160);
-      const from = String(b.from ?? "").trim().slice(0, 255) || null;
-      const subject = String(b.subject ?? "").trim().slice(0, 255) || null;
-      const kinds = ["any_crm", "client", "lead", "affiliate", "contractor", "contact"];
-      const person = engine === "crm" && kinds.includes(String(b.person_kind)) ? String(b.person_kind) : null;
-      if (!engine || !name || (!from && !subject && !person)) throw new HttpError(400, "validation.mailRule");
-      const f = await folderIn(mailboxId, parseId(b.folder_id));
-      if (engine === "crm") {
+      const x = await ruleInput(b, mailboxId);
+      if (x.engine === "crm") {
         await pool.execute(
-          `INSERT INTO mail_rules (mailbox_id, name, from_contains, subject_contains, person_kind, folder_id, mark_read, created_by_admin_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [mailboxId, name, from, subject, person, f.id, b.mark_read ? 1 : 0, portalUser(res).id],
+          `INSERT INTO mail_rules (mailbox_id, name, from_contains, subject_contains, person_kind, city_id, folder_id, mark_read, created_by_admin_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [mailboxId, x.name, x.from, x.subject, x.person, x.cityId, x.f.id, x.markRead ? 1 : 0, portalUser(res).id],
         );
       } else {
         try {
           const cur = await graph("GET", rulesPath(mb));
-          const sequence = Math.max(0, ...((cur?.value || []) as any[]).map((x) => Number(x.sequence) || 0)) + 1;
-          await graph("POST", rulesPath(mb), {
-            displayName: name,
-            sequence,
-            isEnabled: true,
-            conditions: { ...(from ? { senderContains: [from] } : {}), ...(subject ? { subjectContains: [subject] } : {}) },
-            actions: { moveToFolder: String(f.graph_id), ...(b.mark_read ? { markAsRead: true } : {}), stopProcessingRules: true },
-          });
+          const sequence = Math.max(0, ...((cur?.value || []) as any[]).map((r) => Number(r.sequence) || 0)) + 1;
+          await graph("POST", rulesPath(mb), { ...outlookRuleBody(x), sequence, isEnabled: true });
         } catch (e) {
           throw rulesError(e);
         }
       }
       res.status(201).json({ ok: true });
+    }),
+  );
+  // Edit a rule in place (same body as create; the engine can't change).
+  app.put(
+    "/api/admin/mail/rules/:engine/:id",
+    anyStaff,
+    route(async (req, res) => {
+      const b = req.body || {};
+      const mailboxId = parseId(b.mailbox_id);
+      const mb = await sendableMailbox(portalUser(res), mailboxId);
+      const engine = req.params.engine === "outlook" ? "outlook" : req.params.engine === "crm" ? "crm" : null;
+      if (!engine) throw new HttpError(404, "errors.notFound");
+      const x = await ruleInput({ ...b, engine }, mailboxId);
+      if (engine === "crm") {
+        const [r] = await pool.execute<ResultSetHeader>(
+          `UPDATE mail_rules SET name = ?, from_contains = ?, subject_contains = ?, person_kind = ?, city_id = ?, folder_id = ?, mark_read = ? WHERE id = ? AND mailbox_id = ?`,
+          [x.name, x.from, x.subject, x.person, x.cityId, x.f.id, x.markRead ? 1 : 0, parseId(req.params.id), mailboxId],
+        );
+        if (!r.affectedRows) throw new HttpError(404, "errors.notFound");
+      } else {
+        // Replace (create, then remove the old one) so cleared conditions really go: a PATCH can keep them.
+        try {
+          const cur = ((await graph("GET", rulesPath(mb)))?.value || []) as any[];
+          const old = cur.find((r) => String(r.id) === String(req.params.id));
+          if (!old) throw new HttpError(404, "errors.notFound");
+          await graph("POST", rulesPath(mb), { ...outlookRuleBody(x), sequence: Number(old.sequence) || 1, isEnabled: Boolean(old.isEnabled) });
+          await graph("DELETE", `${rulesPath(mb)}/${encodeURIComponent(String(old.id))}`);
+        } catch (e) {
+          throw rulesError(e);
+        }
+      }
+      res.json({ ok: true });
     }),
   );
   app.patch(
@@ -42911,8 +43098,8 @@ function buildApp(): Express {
       `SELECT (SELECT COUNT(*) FROM leads WHERE city_id = ?) AS leads, (SELECT COUNT(*) FROM clients WHERE city_id = ?) AS clients,
          (SELECT COUNT(*) FROM projects WHERE city_id = ?) AS projects, (SELECT COUNT(*) FROM city_partner_fees WHERE city_id = ?) AS fees,
          (SELECT COUNT(*) FROM city_partner_cities WHERE city_id = ?) + (SELECT COUNT(*) FROM affiliate_cities WHERE city_id = ?) + (SELECT COUNT(*) FROM contractor_cities WHERE city_id = ?) AS people,
-         (SELECT COUNT(*) FROM city_activities WHERE city_id = ?) + (SELECT COUNT(*) FROM city_contacts WHERE city_id = ?) AS activities`,
-      Array(9).fill(id),
+         (SELECT COUNT(*) FROM city_activities WHERE city_id = ?) + (SELECT COUNT(*) FROM city_contacts WHERE city_id = ?) + (SELECT COUNT(*) FROM mail_rules WHERE city_id = ?) AS activities`,
+      Array(10).fill(id),
     )) as unknown as [RowDataPacket[]];
     const out = { leads: Number(u.leads), clients: Number(u.clients), projects: Number(u.projects), fees: Number(u.fees), people: Number(u.people), activities: Number(u.activities) };
     return { ...out, total: Object.values(out).reduce((n, v) => n + v, 0) };
@@ -42950,7 +43137,7 @@ function buildApp(): Express {
     if (!(target[0] as RowDataPacket[])[0]) throw new HttpError(404, "errors.notFound");
     if ((target[0] as RowDataPacket[])[0].archived_at) throw new HttpError(409, "errors.cityArchivedTarget");
     await withTx(async (conn) => {
-      for (const t of ["leads", "clients", "projects", "city_activities", "city_contacts", "city_partner_fees"]) await conn.execute(`UPDATE ${t} SET city_id = ? WHERE city_id = ?`, [into, from]);
+      for (const t of ["leads", "clients", "projects", "city_activities", "city_contacts", "city_partner_fees", "mail_rules"]) await conn.execute(`UPDATE ${t} SET city_id = ? WHERE city_id = ?`, [into, from]);
       for (const [t, col] of [["city_partner_cities", "city_partner_id"], ["affiliate_cities", "affiliate_id"], ["contractor_cities", "contractor_id"]]) {
         await conn.execute(`INSERT IGNORE INTO ${t} (${col}, city_id${t === "city_partner_cities" ? "" : ", assigned"}) SELECT ${col}, ?${t === "city_partner_cities" ? "" : ", assigned"} FROM ${t} WHERE city_id = ?`, [into, from]);
         await conn.execute(`DELETE FROM ${t} WHERE city_id = ?`, [from]);

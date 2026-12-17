@@ -368,7 +368,7 @@ describe.runIf(hasDb)("mail + calendar sync (Microsoft 365, fake Graph)", () => 
     expect(graph.events(hot).some((e) => e.id === tl.graph_event_id)).toBe(false);
   });
 
-  it("alerts: bell + text for email from CRM people only, once; never for the first backfill", async () => {
+  it("alerts: bell + text for email from CRM people and City Pipeline contacts only, once; never for the first backfill", async () => {
     await db.execute(`UPDATE admins SET phone = ? WHERE id = ?`, [`+1555${String(stamp).slice(-7)}`, adminIds.agent]);
     await ins(
       `INSERT INTO admin_phone_numbers (e164, friendly_name, assigned_admin_id, is_active, capabilities_json) VALUES (?, 'Mail alert line', ?, 1, JSON_OBJECT('sms', TRUE))`,
@@ -378,13 +378,24 @@ describe.runIf(hasDb)("mail + calendar sync (Microsoft 365, fake Graph)", () => 
     const bellsBefore = (await one(`SELECT COUNT(*) n FROM admin_notifications WHERE admin_id = ? AND event_key = 'inbound_email'`, [adminIds.agent])).n;
     graph.receive(boxEmail, { from: em("mia"), fromName: "Mia Mailer", subject: `${prefix}Alert me` });
     graph.receive(boxEmail, { from: `${prefix}nobody@example.com`, subject: `${prefix}Unknown sender` });
+    // A contact saved on a City Pipeline city (e.g. a building department) alerts too, named with the city.
+    const cityId = await ins(`INSERT INTO service_cities (name, active, pipeline_stage) VALUES (?, 0, 'target')`, [`${prefix}Fontana`]);
+    await ins(`INSERT INTO city_contacts (city_id, kind, name, email) VALUES (?, 'building', 'Building Desk', ?)`, [cityId, ` ${em("building").toUpperCase()} `]);
+    graph.receive(boxEmail, { from: em("building"), subject: `${prefix}Corrections` });
+    // A new sender at the same .gov domain as a saved city contact alerts as "(city)".
+    const govDomain = `gwmail${stamp}.gov`;
+    await ins(`INSERT INTO city_contacts (city_id, kind, name, email) VALUES (?, 'planning', 'Planning Desk', ?)`, [cityId, `${prefix}desk@${govDomain}`]);
+    graph.receive(boxEmail, { from: `${prefix}checker@${govDomain}`, fromName: "Pat Checker", subject: `${prefix}Plan check` });
     await request(app).post(`/api/admin/mail/mailboxes/${mailboxId}/sync`).set("Cookie", cookies.agent).expect(200);
     const bells = async () => (await one(`SELECT COUNT(*) n FROM admin_notifications WHERE admin_id = ? AND event_key = 'inbound_email'`, [adminIds.agent])).n - bellsBefore;
-    expect(await bells()).toBe(1);
+    expect(await bells()).toBe(3);
     const sms = (__testGetSmsDryRuns() as any[]).slice(smsBefore);
     expect(sms.filter((m) => /Email from Mia Mailer \(client\)/.test(m.body))).toHaveLength(1);
+    expect(sms.filter((m) => m.body.includes(`Email from Building Desk (${prefix}Fontana city contact)`))).toHaveLength(1);
+    expect(sms.filter((m) => m.body.includes(`Email from Pat Checker (${prefix}Fontana city)`))).toHaveLength(1);
+    expect(sms.filter((m) => m.body.includes("Unknown sender"))).toHaveLength(0);
     await request(app).post(`/api/admin/mail/mailboxes/${mailboxId}/sync`).set("Cookie", cookies.agent).expect(200);
-    expect(await bells()).toBe(1);
+    expect(await bells()).toBe(3);
     // The first connect pulled older mail: no alert for that backfill. The kitchen quote is dated an hour
     // earlier because mail times come from another clock than the DB, so "just now" can land after connect.
     const old = await one(`SELECT alerted_at FROM mail_messages WHERE subject = ?`, [`${prefix}Kitchen quote`]);

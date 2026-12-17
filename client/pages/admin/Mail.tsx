@@ -47,7 +47,7 @@ import EmailFrame from "@/components/mail/EmailFrame";
 import MailComposer, { type ComposeMode } from "@/components/mail/MailComposer";
 import MailboxesDrawer from "@/components/mail/MailboxesDrawer";
 import MailOrganizeModal from "@/components/mail/MailOrganizeModal";
-import { formatBytes, formatMailFull, formatMailTime, formatRelative, initialsOf } from "@/components/mail/mailFormat";
+import { folderLabel, formatBytes, formatMailFull, formatMailTime, formatRelative, initialsOf } from "@/components/mail/mailFormat";
 import { cn } from "@/lib/cn";
 import { personRecordPath } from "@/lib/recordPath";
 
@@ -314,7 +314,7 @@ export default function AdminMail() {
                 <option value="">{t("mail.organize.myFolders")}</option>
                 {(customFolders || []).map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.name + (f.unread ? ` (${f.unread})` : "")}
+                    {folderLabel(f) + (f.unread ? ` (${f.unread})` : "")}
                   </option>
                 ))}
               </select>
@@ -488,7 +488,7 @@ export default function AdminMail() {
                           <option value="inbox">{t("mail.folder.inbox")}</option>
                           {openFolders.map((f) => (
                             <option key={f.id} value={f.id}>
-                              {f.name}
+                              {folderLabel(f)}
                             </option>
                           ))}
                         </select>

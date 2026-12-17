@@ -298,7 +298,8 @@
     "appointmentCity": "Pick the city for a City meeting or Presentation.",
     "signatureBannerImage": "Add the banner image link (https) or turn the banner off.",
     "officePhoneRequired": "Enter the office phone (10 digits). It's shown in every email and on the website.",
-    "officeAddressRequired": "Enter the office address. It's shown in signatures, PDFs and on the website."
+    "officeAddressRequired": "Enter the office address. It's shown in signatures, PDFs and on the website.",
+    "mailFolderTooDeep": "Folders can go 3 levels deep. Pick a higher folder."
   },
   "errors": {
     "mailFileExpired": "This download link has expired. Ask the sender for a new one.",
@@ -479,7 +480,8 @@
     "addendumNotOpen": "This agreement isn't open for signing.",
     "aiKeyInvalid": "The AI key isn't working. Tell an admin.",
     "aiKeyMissing": "AI isn't set up yet. Tell an admin.",
-    "signaturePersonalMailbox": "Personal mailboxes use their owner's signature (Profile → Email signature)."
+    "signaturePersonalMailbox": "Personal mailboxes use their owner's signature (Profile → Email signature).",
+    "mailFolderHasSubfolders": "Delete or move the folders inside it first."
   },
   "getCreditReport": {
     "metaTitle": "Free credit report · No score impact",
@@ -845,7 +847,8 @@
     "sectionGrow": "Grow",
     "sectionInbox": "Inbox",
     "sectionPeople": "People",
-    "sectionProjects": "Projects & money",
+    "sectionProjects": "Projects",
+    "sectionMoney": "Money",
     "sectionSetup": "Setup",
     "qrCodes": "QR codes",
     "scorecards": "Scorecards",
@@ -1336,7 +1339,7 @@
       "duplicate_blocked": "Duplicate signup blocked",
       "affiliate_onboarding": "Affiliate agreement / W-9 submitted",
       "line_needs_owner": "Phone line needs a new owner",
-      "inbound_email": "Email from CRM people",
+      "inbound_email": "Email from CRM people and city contacts",
       "scorecard_alert": "Scorecard alert",
       "city_partner": "City Partners (signed, W-9, city requests, meetings)",
       "ai_key_alert": "AI key not working"
@@ -4003,7 +4006,9 @@
       "sharedWith_other": "Shared with {{count}}",
       "authDelegated": "Signed in by the owner",
       "authApp": "Organization access",
-      "emailHintAny": "Any mailbox in the organization's Microsoft 365."
+      "emailHintAny": "Any mailbox in the organization's Microsoft 365.",
+      "alertAll": "Text and bell for every email",
+      "alertAllHint": "Off: alerts only for email from CRM people and city contacts. On: every new email alerts the owner (shared mailboxes: everyone with access), newsletters included. Each person's Inbound email setting still applies."
     },
     "connectMicrosoft": "Connect with Microsoft",
     "connectHint": "Sign in with your Microsoft work or personal account. Only your own mailbox and calendar are shared with the CRM, and you can disconnect anytime.",
@@ -4046,7 +4051,7 @@
       "folders": "Folders",
       "rules": "Rules",
       "myFolders": "My folders",
-      "foldersHint": "These are real Outlook folders, so they match on both sides. Folders you already have in Outlook appear here too.",
+      "foldersHint": "These are real Outlook folders, so they match on both sides. New folders go under Inbox; pick a folder in \"Inside\" to nest one (up to 3 levels, e.g. Cities › Fontana). Folders you already have in Outlook appear here too.",
       "folderName": "Folder name",
       "addFolder": "Add folder",
       "noFolders": "No folders yet.",
@@ -4077,7 +4082,17 @@
       "needFolder": "Create a folder first, then add a rule.",
       "ruleOn": "Turn {{name}} on or off",
       "moved": "Moved",
-      "threadCount": "Conversations: {{count}}"
+      "threadCount": "Conversations: {{count}}",
+      "inside": "Inside",
+      "insideInbox": "Inbox",
+      "person_city_contact": "A city contact (City Pipeline)",
+      "city": "City",
+      "cityHint": "Matches contacts saved on the city's City Pipeline page, and new senders at the same .gov address (e.g. @fontanaca.gov). Leave empty for any city.",
+      "anyCity": "Any city",
+      "edit": "Edit {{name}}",
+      "editingRule": "Editing {{name}}",
+      "saveRule": "Save rule",
+      "outlookNoCity": "Sender type (CRM people, city contacts) works only in CRM rules."
     }
   },
   "notifyRouting": {

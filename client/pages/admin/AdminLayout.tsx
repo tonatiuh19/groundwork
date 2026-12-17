@@ -70,6 +70,12 @@ export default function AdminLayout() {
       titleKey="portalNav.adminTitle"
       nav={[
         { to: "/admin", end: true, labelKey: "portalNav.dashboard", icon: LayoutDashboard },
+        // Projects: the work itself (a draw is a payment request on a project's build).
+        { to: "/admin/projects", labelKey: "portalNav.projects", icon: FolderKanban, perm: "projects.read", section: "portalNav.sectionProjects" },
+        { to: "/admin/draws", labelKey: "portalNav.draws", icon: Wallet, perm: "projects.read", section: "portalNav.sectionProjects" },
+        // Money: what Groundwork pays out and collects.
+        { to: "/admin/commissions", labelKey: "portalNav.commissions", icon: Coins, perm: "finance.read", section: "portalNav.sectionMoney" },
+        { to: "/admin/billing", labelKey: "portalNav.billing", icon: CreditCard, perm: "people.read", section: "portalNav.sectionMoney" },
         // Grow: new business coming in.
         { to: "/admin/leads", labelKey: "portalNav.leads", icon: Inbox, perm: "leads", section: "portalNav.sectionGrow" },
         // Visible to content (events) and agents (leads, read-only); writes gate inside the pages.
@@ -91,11 +97,6 @@ export default function AdminLayout() {
         { to: "/admin/contractors", labelKey: "portalNav.contractors", icon: HardHat, perm: "people.read", section: "portalNav.sectionPeople" },
         // Scorecards: SCORECARD_ENABLED + super_admin/admin only (the server sends scorecard_enabled).
         ...(scorecards ? [{ to: "/admin/scorecards", labelKey: "portalNav.scorecards", icon: Trophy, perm: "approvals" as const, section: "portalNav.sectionPeople" }] : []),
-        // Projects & money.
-        { to: "/admin/projects", labelKey: "portalNav.projects", icon: FolderKanban, perm: "projects.read", section: "portalNav.sectionProjects" },
-        { to: "/admin/draws", labelKey: "portalNav.draws", icon: Wallet, perm: "projects.read", section: "portalNav.sectionProjects" },
-        { to: "/admin/commissions", labelKey: "portalNav.commissions", icon: Coins, perm: "finance.read", section: "portalNav.sectionProjects" },
-        { to: "/admin/billing", labelKey: "portalNav.billing", icon: CreditCard, perm: "people.read", section: "portalNav.sectionProjects" },
         // Setup.
         { to: "/admin/plans", labelKey: "portalNav.plans", icon: Home, section: "portalNav.sectionSetup" },
         { to: "/admin/staff", labelKey: "portalNav.staff", icon: ShieldCheck, perm: "staff", section: "portalNav.sectionSetup" },
