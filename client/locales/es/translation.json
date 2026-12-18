@@ -299,7 +299,8 @@
     "signatureBannerImage": "Agregue el enlace de la imagen del banner (https) o apague el banner.",
     "officePhoneRequired": "Escriba el teléfono de la oficina (10 dígitos). Aparece en todos los correos y en el sitio web.",
     "officeAddressRequired": "Escriba la dirección de la oficina. Aparece en las firmas, los PDF y el sitio web.",
-    "mailFolderTooDeep": "Las carpetas pueden tener hasta 3 niveles. Elige una carpeta más arriba."
+    "mailFolderTooDeep": "Las carpetas pueden tener hasta 3 niveles. Elige una carpeta más arriba.",
+    "confirmStaffName": "Escribe el nombre completo de la persona exactamente para confirmar."
   },
   "errors": {
     "mailFileExpired": "Este enlace de descarga ya venció. Pide al remitente uno nuevo.",
@@ -481,7 +482,11 @@
     "aiKeyInvalid": "La clave de IA no funciona. Avise a un administrador.",
     "aiKeyMissing": "La IA aún no está configurada. Avise a un administrador.",
     "signaturePersonalMailbox": "Los buzones personales usan la firma de su dueño (Perfil → Firma de correo).",
-    "mailFolderHasSubfolders": "Primero elimina o mueve las carpetas que tiene dentro."
+    "mailFolderHasSubfolders": "Primero elimina o mueve las carpetas que tiene dentro.",
+    "staffHasHistory": "Esta persona tiene historial en el CRM, así que no se puede eliminar. Ponla en Suspendido; pasará a Personal anterior.",
+    "cannotDeleteSelf": "No puedes eliminarte a ti mismo.",
+    "mailReplyOnly": "Solo puedes responder a los correos compartidos contigo.",
+    "mailRecipientNotAllowed": "Solo puedes escribir a personas de este correo o a contactos de la ciudad."
   },
   "getCreditReport": {
     "metaTitle": "Reporte de crédito gratis · Sin afectar su puntaje",
@@ -1517,7 +1522,14 @@
     "eventImageReplace": "Reemplazar imagen",
     "eventImageUploading": "Subiendo…",
     "eventImageUseLink": "Usar un enlace de imagen",
-    "eventImageUrlHint": "Solo un enlace directo a una imagen (termina en .jpg, .png o .webp), no una página web."
+    "eventImageUrlHint": "Solo un enlace directo a una imagen (termina en .jpg, .png o .webp), no una página web.",
+    "formerStaff": "Personal anterior ({{count}})",
+    "formerStaffHint": "Personal suspendido o inactivo. No puede iniciar sesión ni aparece en ninguna lista; su historial se conserva. Ponlo en Activo para devolverle el acceso.",
+    "deleteStaff": "Eliminar a {{name}}",
+    "deleteStaffTitle": "Eliminar miembro del personal",
+    "deleteStaffBody": "{{name}} ({{email}}) nunca ha iniciado sesión y no tiene nada en el CRM, así que se puede eliminar por completo. Esto no se puede deshacer.",
+    "deleteStaffConfirm": "Eliminar miembro del personal",
+    "myNotifyCityMailLead": "Correos nuevos de las ciudades, en los buzones que Groundwork compartió contigo."
   },
   "aff": {
     "clicks": "Clics en el enlace",
@@ -4008,7 +4020,11 @@
       "authApp": "Acceso de la organización",
       "emailHintAny": "Cualquier buzón del Microsoft 365 de la organización.",
       "alertAll": "Texto y campana para cada correo",
-      "alertAllHint": "Apagado: avisa solo por correos de personas del CRM y contactos de ciudades. Encendido: cada correo nuevo avisa al dueño (buzones compartidos: a todos con acceso), incluidos boletines. La preferencia de Correo entrante de cada persona sigue aplicando."
+      "alertAllHint": "Apagado: avisa solo por correos de personas del CRM y contactos de ciudades. Encendido: cada correo nuevo avisa al dueño (buzones compartidos: a todos con acceso), incluidos boletines. La preferencia de Correo entrante de cada persona sigue aplicando.",
+      "canReply": "Puede responder",
+      "scopedHint": "Solo City Pipeline: ve los correos con contactos de las ciudades (dirección guardada o mismo dominio .gov) y las carpetas elegidas abajo. Recibe campana y correo por cada uno nuevo, nunca texto.",
+      "scopedFolders": "Compartir también estas carpetas (incluye subcarpetas)",
+      "scopedNoFolders": "Aún no hay carpetas. Crea una en Carpetas y reglas para compartirla."
     },
     "connectMicrosoft": "Conectar con Microsoft",
     "connectHint": "Inicia sesión con tu cuenta de Microsoft de trabajo o personal. Solo tu propio buzón y calendario se comparten con el CRM, y puedes desconectarlo cuando quieras.",
@@ -4093,7 +4109,9 @@
       "editingRule": "Editando {{name}}",
       "saveRule": "Guardar regla",
       "outlookNoCity": "El tipo de remitente (personas del CRM, contactos de ciudad) solo funciona en reglas del CRM."
-    }
+    },
+    "noMailboxScoped": "Groundwork aún no ha compartido un buzón contigo. Pide a un administrador que te agregue a uno en Correo, Buzones.",
+    "scopedNote": "Ves los correos con contactos de las ciudades y las carpetas que Groundwork compartió contigo. Puedes responder en estas conversaciones; los correos nuevos los envía el equipo de Groundwork."
   },
   "notifyRouting": {
     "title": "Quién recibe qué",
@@ -5442,7 +5460,11 @@
     "voidReasonPh": "p. ej. Tarifa cambiada a $1.00",
     "cityAppointmentsLead": "Todas las citas de esta ciudad: las agendadas por el equipo y las reuniones de Socios de Ciudad. Cada una también queda en el historial.",
     "cityAppointmentsEmpty": "Aún no hay citas en esta ciudad. Elige esta ciudad al agendar una.",
-    "bookedByPartner": "Agendada por {{company}}"
+    "bookedByPartner": "Agendada por {{company}}",
+    "tabEmails": "Correos",
+    "cityEmailsLead": "Correos con los contactos de esta ciudad (dirección guardada o cualquiera del mismo dominio .gov).",
+    "cityEmailsEmpty": "Aún no hay correos con esta ciudad.",
+    "cityEmailsNoContacts": "Agrega un contacto de la ciudad con correo (pestaña Ficha de la ciudad) para ver sus correos aquí."
   },
   "danger": {
     "typeToConfirm": "Escribe \"{{text}}\" para confirmar",

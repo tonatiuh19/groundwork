@@ -3525,10 +3525,22 @@ async function contractorBillingLocked(contractorId: number): Promise<boolean> {
   return price > 0;
 }
 
-/** Admin routes a City Pipeline-only account may reach: the pipeline, its own session and profile / bell. Pure. */
-export function cityPipelineRoleAllowed(url: string): boolean {
+/**
+ * Admin routes a City Pipeline-only account may reach (pure): the pipeline, its own session, profile, bell,
+ * alert settings and own email signature, plus the scoped Mail routes (city threads + folders shared with them: read, mark read, reply,
+ * attach, drafts of replies, Improve with AI). The Mail routes check the scope themselves (mailScopeFor).
+ */
+export function cityPipelineRoleAllowed(url: string, method = "GET"): boolean {
   const path = String(url || "").split("?")[0];
-  return /^\/api\/admin\/(city-pipeline(\/|$)|auth\/|me(\/(notifications|notifications\/read|avatar|ably-token))?$)/.test(path);
+  const m = String(method || "GET").toUpperCase();
+  if (/^\/api\/admin\/(city-pipeline(\/|$)|auth\/|me(\/(notifications|notifications\/read|avatar|ably-token|notification-prefs|signature))?$)/.test(path)) return true;
+  const read = m === "GET" || m === "HEAD";
+  if (read && /^\/api\/admin\/mail\/(status|threads|folders|drafts|threads\/\d+|messages\/\d+\/(attachments(\/[^/]+)?|inline\/[^/]+))$/.test(path)) return true;
+  if (m === "PATCH" && /^\/api\/admin\/mail\/threads\/\d+$/.test(path)) return true;
+  if (m === "POST" && /^\/api\/admin\/(mail\/(send|sync-visible|signature|attachments\/upload-token)|ai\/improve-text|signatures\/preview)$/.test(path)) return true;
+  if (m === "PUT" && path === "/api/admin/mail/drafts") return true;
+  if (m === "DELETE" && /^\/api\/admin\/mail\/drafts\/\d+$/.test(path)) return true;
+  return false;
 }
 
 function requirePortal(actor: PortalActor) {
@@ -3540,7 +3552,7 @@ function requirePortal(actor: PortalActor) {
       // "View as partner" is read-only: nothing can be signed, logged or edited from it.
       if (user.view_as_admin && req.method !== "GET") return res.status(403).json({ error: "errors.viewOnly" });
       // City Pipeline-only staff (outside architect): every other admin route is closed, whatever its own guard.
-      if (actor === "admin" && user.role === "city_pipeline" && !cityPipelineRoleAllowed(req.originalUrl))
+      if (actor === "admin" && user.role === "city_pipeline" && !cityPipelineRoleAllowed(req.originalUrl, req.method))
         return res.status(403).json({ error: "errors.forbidden" });
       // Contractor membership: unpaid → only billing (and the application) stay open.
       if (
@@ -19058,7 +19070,43 @@ function registerAdminRoutes(app: Express) {
         `SELECT id, email, first_name, last_name, phone, role, status, last_login_at, created_at
          FROM admins ORDER BY id`,
       );
-      res.json({ ok: true, staff: rows });
+      // Delete is offered only for people who never signed in and left nothing in the CRM (rare, so cheap).
+      const staff = [];
+      for (const r of rows) staff.push({ ...r, can_delete: !r.last_login_at && (await staffHistoryRefs(Number(r.id))).length === 0 });
+      res.json({ ok: true, staff });
+    }),
+  );
+
+  // Delete a staff member who never signed in and has no history (super admin, typed full name).
+  // Anyone with history stays: set them to Suspended / Inactive and they move to Former staff.
+  app.delete(
+    "/api/admin/staff/:id",
+    requireAdmin("staff"),
+    route(async (req, res) => {
+      const me = portalUser(res);
+      const id = parseId(req.params.id);
+      if (id === me.id) throw new HttpError(409, "errors.cannotDeleteSelf");
+      const [[t]] = (await pool.query<RowDataPacket[]>(
+        `SELECT id, first_name, last_name, role, status, last_login_at FROM admins WHERE id = ? LIMIT 1`,
+        [id],
+      )) as unknown as [RowDataPacket[]];
+      if (!t) throw new HttpError(404, "errors.notFound");
+      const name = `${t.first_name || ""} ${t.last_name || ""}`.trim().toLowerCase();
+      if (String(req.body?.confirm_name ?? "").trim().toLowerCase() !== name) throw new HttpError(400, "validation.confirmStaffName");
+      if (t.role === "super_admin" && t.status === "active") {
+        const [[n]] = (await pool.query<RowDataPacket[]>(
+          `SELECT COUNT(*) AS n FROM admins WHERE role = 'super_admin' AND status = 'active'`,
+        )) as unknown as [RowDataPacket[]];
+        if (Number(n.n) <= 1) throw new HttpError(409, "errors.lastSuperAdmin");
+      }
+      const refs = t.last_login_at ? ["admins.last_login_at"] : await staffHistoryRefs(id);
+      if (refs.length) {
+        console.info(`[staff] delete #${id} refused, history in: ${refs.slice(0, 10).join(", ")}`);
+        throw new HttpError(409, "errors.staffHasHistory");
+      }
+      await pool.execute(`DELETE FROM admins WHERE id = ? AND last_login_at IS NULL`, [id]);
+      console.info(`[staff] #${me.id} deleted staff #${id}`);
+      res.json({ ok: true });
     }),
   );
 
@@ -19141,6 +19189,7 @@ function registerAdminRoutes(app: Express) {
           "agent",
           "finance",
           "content",
+          "city_pipeline",
         ] as const),
         status: fEnum(["active", "inactive", "suspended"] as const),
         first_name: fStr(100, { min: 1 }),
@@ -35008,8 +35057,8 @@ async function visibleMailboxIds(user: {
     : await pool.query<RowDataPacket[]>(
         `SELECT m.id FROM mailboxes m
          LEFT JOIN mailbox_access x ON x.mailbox_id = m.id AND x.admin_id = ?
-         WHERE m.owner_admin_id = ? OR x.admin_id IS NOT NULL`,
-        [user.id, user.id],
+         WHERE (m.owner_admin_id = ? AND ? = 0) OR x.admin_id IS NOT NULL`,
+        [user.id, user.id, user.role === "city_pipeline" ? 1 : 0],
       );
   return rows.map((r) => Number(r.id));
 }
@@ -35020,7 +35069,7 @@ async function mailboxAccess(
 ): Promise<{ mailbox: MailboxRow; canSend: boolean }> {
   const mb = await loadMailbox(mailboxId);
   if (!mb) throw new HttpError(404, "errors.notFound");
-  if (mailSeesAll(user.role) || Number(mb.owner_admin_id) === user.id)
+  if (mailSeesAll(user.role) || (Number(mb.owner_admin_id) === user.id && user.role !== "city_pipeline"))
     return { mailbox: mb, canSend: true };
   const [[x]] = (await pool.query<RowDataPacket[]>(
     `SELECT can_send FROM mailbox_access WHERE mailbox_id = ? AND admin_id = ? LIMIT 1`,
@@ -35028,6 +35077,74 @@ async function mailboxAccess(
   )) as unknown as [RowDataPacket[]];
   if (!x) throw new HttpError(403, "errors.forbidden");
   return { mailbox: mb, canSend: Number(x.can_send) === 1 };
+}
+
+/** Picked folders plus every folder under them (pure): a shared "City submissions" folder includes its subfolders. */
+export function expandMailFolderGrants(granted: number[], folders: Array<{ id: number; graph_id: string; parent_graph_id: string | null }>): number[] {
+  const out = new Set(granted.filter((id) => folders.some((f) => f.id === id)));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const f of folders) {
+      if (out.has(f.id) || !f.parent_graph_id) continue;
+      const parent = folders.find((p) => p.graph_id === f.parent_graph_id);
+      if (parent && out.has(parent.id)) {
+        out.add(f.id);
+        grew = true;
+      }
+    }
+  }
+  return [...out];
+}
+
+/**
+ * What a City Pipeline-only staff member may see in Mail (null = no limit, every other role): threads with a
+ * City Pipeline contact (saved address or same .gov domain, archived cities skipped) and threads with mail in
+ * folders shared with them (mailbox_access_folders + subfolders), only in mailboxes they were given.
+ */
+type MailScope = { adminId: number; cityPatterns: string[]; folderIds: number[] };
+async function mailScopeFor(user: { id: number; role?: AdminRole }): Promise<MailScope | null> {
+  if (user.role !== "city_pipeline") return null;
+  const [contacts] = await pool.query<RowDataPacket[]>(
+    `SELECT cc.email FROM city_contacts cc JOIN service_cities sc ON sc.id = cc.city_id WHERE sc.archived_at IS NULL AND cc.email IS NOT NULL AND cc.email <> ''`,
+  );
+  const [grants] = await pool.query<RowDataPacket[]>(`SELECT mailbox_id, mail_folder_id FROM mailbox_access_folders WHERE admin_id = ?`, [user.id]);
+  const folderIds: number[] = [];
+  for (const mailboxId of new Set(grants.map((g) => Number(g.mailbox_id)))) {
+    const [folders] = await pool.query<RowDataPacket[]>(`SELECT id, graph_id, parent_graph_id FROM mail_folders WHERE mailbox_id = ?`, [mailboxId]);
+    folderIds.push(
+      ...expandMailFolderGrants(
+        grants.filter((g) => Number(g.mailbox_id) === mailboxId).map((g) => Number(g.mail_folder_id)),
+        folders.map((f) => ({ id: Number(f.id), graph_id: String(f.graph_id), parent_graph_id: f.parent_graph_id ? String(f.parent_graph_id) : null })),
+      ),
+    );
+  }
+  return { adminId: user.id, cityPatterns: cityMailLikePatterns(contacts.map((c) => c.email)), folderIds };
+}
+
+/** SQL (alias t = mail_threads) for the threads a scope allows. Only call with a non-null scope. */
+function mailScopeSql(scope: MailScope, alias = "t"): { sql: string; params: unknown[] } {
+  const parts: string[] = [];
+  const params: unknown[] = [];
+  for (const p of scope.cityPatterns) {
+    parts.push(`CAST(${alias}.participants_json AS CHAR) LIKE ?`);
+    params.push(p);
+  }
+  if (scope.folderIds.length) {
+    parts.push(`EXISTS (SELECT 1 FROM mail_messages sf WHERE sf.thread_id = ${alias}.id AND sf.mail_folder_id IN (?))`);
+    params.push(scope.folderIds);
+  }
+  return { sql: parts.length ? `(${parts.join(" OR ")})` : "0 = 1", params };
+}
+
+/** 404 unless the thread is inside this person's Mail scope (no-op for unlimited staff). */
+async function assertThreadInScope(user: { id: number; role?: AdminRole }, threadId: number): Promise<MailScope | null> {
+  const scope = await mailScopeFor(user);
+  if (!scope) return null;
+  const w = mailScopeSql(scope);
+  const [[hit]] = (await pool.query<RowDataPacket[]>(`SELECT t.id FROM mail_threads t WHERE t.id = ? AND ${w.sql} LIMIT 1`, [threadId, ...w.params])) as unknown as [RowDataPacket[]];
+  if (!hit) throw new HttpError(404, "errors.notFound");
+  return scope;
 }
 
 /** Email HTML for an <iframe sandbox> (no scripts): strip scripts, handlers and javascript: links anyway. */
@@ -35425,6 +35542,41 @@ async function applyMailRules(mb: MailboxRow, messageIds: number[]): Promise<voi
   }
 }
 
+/** Sign-in leftovers and bells to the person: removed with them, never "history". */
+const STAFF_REF_IGNORE = new Set(["admins.id", "admin_sessions.admin_id", "admin_otp_codes.admin_id", "admin_notifications.admin_id"]);
+let staffRefColumnsCache: Array<{ table: string; column: string }> | null = null;
+
+/**
+ * Every column that can point at a staff member: foreign keys to `admins` plus FK-less integer columns named
+ * like *admin* / *_by / *_by_* (logs, created_by, uploaded_by). Read from information_schema once per process,
+ * so new tables are covered without a list to maintain.
+ */
+async function staffRefColumns(): Promise<Array<{ table: string; column: string }>> {
+  if (staffRefColumnsCache) return staffRefColumnsCache;
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT k.TABLE_NAME AS t, k.COLUMN_NAME AS c FROM information_schema.KEY_COLUMN_USAGE k
+     WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = 'admins'
+     UNION
+     SELECT c.TABLE_NAME, c.COLUMN_NAME FROM information_schema.COLUMNS c
+     JOIN information_schema.TABLES tb ON tb.TABLE_SCHEMA = c.TABLE_SCHEMA AND tb.TABLE_NAME = c.TABLE_NAME AND tb.TABLE_TYPE = 'BASE TABLE'
+     WHERE c.TABLE_SCHEMA = DATABASE() AND c.DATA_TYPE IN ('int', 'bigint', 'mediumint')
+       AND (c.COLUMN_NAME LIKE '%admin%' OR c.COLUMN_NAME LIKE '%\\_by' OR c.COLUMN_NAME LIKE '%\\_by\\_%')`,
+  );
+  staffRefColumnsCache = rows
+    .map((r) => ({ table: String(r.t), column: String(r.c) }))
+    .filter((r) => /^[A-Za-z0-9_]+$/.test(r.table) && /^[A-Za-z0-9_]+$/.test(r.column) && !STAFF_REF_IGNORE.has(`${r.table}.${r.column}`));
+  return staffRefColumnsCache;
+}
+
+/** Where this staff member appears in the CRM ("table.column"); empty = safe to delete. One round trip. */
+async function staffHistoryRefs(adminId: number): Promise<string[]> {
+  const cols = await staffRefColumns();
+  if (!cols.length) return [];
+  const sql = cols.map((c) => `(SELECT '${c.table}.${c.column}' AS ref FROM \`${c.table}\` WHERE \`${c.column}\` = ? LIMIT 1)`).join(" UNION ALL ");
+  const [rows] = await pool.query<RowDataPacket[]>(sql, cols.map(() => adminId));
+  return rows.map((r) => String(r.ref));
+}
+
 export type CityContactRef = { email: string; name: string; city: string; city_id: number };
 export type CityEmailMatch = { name: string | null; city: string; city_ids: number[]; exact: boolean };
 
@@ -35453,6 +35605,23 @@ export function cityEmailAlertMatch(sender: unknown, contacts: CityContactRef[])
   return { name: null, city: [...new Set(same.map((c) => c.city))].join(" / "), city_ids: [...new Set(same.map((c) => c.city_id))], exact: false };
 }
 
+/**
+ * LIKE patterns over CAST(mail_threads.participants_json AS CHAR) that find a city's threads (pure): every
+ * saved contact address exactly, plus anyone at the same .gov domain (same rule as cityEmailAlertMatch).
+ * participants_json holds lowercased addresses as JSON strings, so the closing quote pins the domain end.
+ */
+export function cityMailLikePatterns(contactEmails: unknown[]): string[] {
+  const esc = (v: string) => v.replace(/[\\%_]/g, "\\$&");
+  const out = new Set<string>();
+  for (const raw of contactEmails) {
+    const e = normalizeEmail(raw);
+    if (!e || !e.includes("@")) continue;
+    const domain = cityAlertDomain(e);
+    out.add(domain ? `%@${esc(domain)}"%` : `%"${esc(e)}"%`);
+  }
+  return [...out];
+}
+
 /** City Pipeline matches for inbound email alerts (archived cities skipped), keyed by normalized sender. */
 async function cityContactsByEmail(emails: string[]): Promise<Map<string, CityEmailMatch>> {
   const keys = [...new Set(emails.map(normalizeEmail).filter(Boolean))];
@@ -35476,6 +35645,46 @@ async function cityContactsByEmail(emails: string[]): Promise<Map<string, CityEm
 }
 
 /**
+ * City Pipeline-only staff (outside architect): bell + a short email notice (sender and a link, never the
+ * email itself), each switchable in their Profile. Never a text. Sandbox-safe through sendEmail.
+ */
+async function alertScopedInboundEmail(a: RowDataPacket, mb: MailboxRow, r: RowDataPacket, city: CityEmailMatch | null): Promise<void> {
+  try {
+    const prefs = parseAdminNotificationPrefs(a.notification_prefs_json);
+    const lang: Lang = a.preferred_language === "es" ? "es" : "en";
+    const who = String(city?.name || r.from_name || r.from_email || "").trim();
+    const where = city ? ` (${city.city})` : "";
+    const title = tr(lang, `Email from ${who}${where}`, `Correo de ${who}${where}`);
+    const link = `${APP_URL}/admin/mail?folder=all&thread=${Number(r.thread_id)}`;
+    if (adminNotifyPrefOn(prefs, "in_app", "inbound_email")) {
+      const id = await insertAdminInAppNotification({ adminId: Number(a.id), adminEmail: a.email ?? null, eventKey: "inbound_email", title, body: String(r.subject || r.body_preview || "").slice(0, 200), linkUrl: link });
+      if (id) await publishAdminBellRealtime(Number(a.id), { notification_id: id, event_key: "inbound_email" });
+    }
+    if (a.email && adminNotifyPrefOn(prefs, "email", "inbound_email")) {
+      const tpl = tplScopedMailNotice({ lang, who: `${who}${where}`, mailbox: String(mb.display_name || mb.email), link });
+      await sendEmail({ to: String(a.email), subject: tpl.subject, html: tpl.html, manual: true });
+    }
+  } catch (e: any) {
+    console.error(`[notify:inbound_email:scoped] admin ${a.id}:`, e?.message ?? e);
+  }
+}
+
+/** Email notice for City Pipeline-only staff: who wrote and where to read it, never the email's content. */
+export function tplScopedMailNotice(d: { lang: Lang; who: string; mailbox: string; link: string }) {
+  const l = d.lang;
+  return tplPortalNotice({
+    lang: l,
+    subject: tr(l, `New email from ${d.who} · Groundwork`, `Nuevo correo de ${d.who} · Groundwork`),
+    headline: tr(l, "You have a new email", "Tienes un correo nuevo"),
+    paragraphs: [
+      tr(l, `${d.who} wrote to ${d.mailbox}.`, `${d.who} escribió a ${d.mailbox}.`),
+      tr(l, "Sign in to Groundwork to read it and reply.", "Entra a Groundwork para leerlo y responder."),
+    ],
+    cta: { url: d.link, label: tr(l, "Open email", "Abrir correo") },
+  });
+}
+
+/**
  * New email from a CRM person or a City Pipeline contact (a saved address, or a new sender at the same .gov
  * domain as one, e.g. a building department):
  * bell + text to the mailbox owner (shared: everyone given access), following each person's Inbound email
@@ -35491,17 +35700,39 @@ async function alertInboundEmail(mb: MailboxRow, messageIds: number[]): Promise<
          AND m.sent_at >= GREATEST(b.created_at, NOW() - INTERVAL 6 HOUR)`,
       [messageIds],
     );
+    if (!rows.length) return;
     const cityContacts = await cityContactsByEmail(rows.filter((r) => !r.match_kind).map((r) => String(r.from_email || "")));
     // "Every email" mailboxes (Mail → Mailboxes) alert for anyone; otherwise CRM people and city contacts only.
     const alertRows = rows.filter((r) => r.match_kind || cityContacts.has(normalizeEmail(r.from_email)) || Number(r.alert_all_mail) === 1);
+    // City Pipeline-only staff given this mailbox: alerted for any new mail on a thread inside their scope.
+    const [scopedPeople] = await pool.query<RowDataPacket[]>(
+      `SELECT a.id, a.email, a.first_name, a.preferred_language, a.notification_prefs_json, a.role FROM mailbox_access x JOIN admins a ON a.id = x.admin_id
+       WHERE x.mailbox_id = ? AND a.status = 'active' AND a.role = 'city_pipeline'`,
+      [mb.id],
+    );
+    const scopedRows = new Map<number, RowDataPacket[]>();
+    for (const a of scopedPeople) {
+      const scope = await mailScopeFor({ id: Number(a.id), role: "city_pipeline" });
+      if (!scope) continue;
+      const w = mailScopeSql(scope);
+      const [inScope] = await pool.query<RowDataPacket[]>(`SELECT t.id FROM mail_threads t WHERE t.id IN (?) AND ${w.sql}`, [[...new Set(rows.map((r) => Number(r.thread_id)))], ...w.params]);
+      const ids = new Set(inScope.map((t) => Number(t.id)));
+      const mine = rows.filter((r) => ids.has(Number(r.thread_id)));
+      if (mine.length) scopedRows.set(Number(a.id), mine);
+    }
+    const marked = new Set([...alertRows.map((r) => Number(r.id)), ...[...scopedRows.values()].flat().map((r) => Number(r.id))]);
+    if (!marked.size) return;
+    await pool.query(`UPDATE mail_messages SET alerted_at = NOW() WHERE id IN (?)`, [[...marked]]);
+    for (const a of scopedPeople) {
+      for (const r of scopedRows.get(Number(a.id)) ?? []) await alertScopedInboundEmail(a, mb, r, cityContacts.get(normalizeEmail(r.from_email)) ?? null);
+    }
     if (!alertRows.length) return;
-    await pool.query(`UPDATE mail_messages SET alerted_at = NOW() WHERE id IN (?)`, [alertRows.map((r) => r.id)]);
     // Automations only run for CRM people; a city contact is never enrolled in one.
     for (const email of new Set(alertRows.filter((r) => r.match_kind).map((r) => String(r.from_email || "")).filter(Boolean))) await onFlowPersonReplied({ email });
     const [people] = await pool.query<RowDataPacket[]>(
       mb.kind === "shared"
-        ? `SELECT a.id, a.email, a.first_name, a.phone, a.preferred_language, a.notification_prefs_json FROM mailbox_access x JOIN admins a ON a.id = x.admin_id WHERE x.mailbox_id = ? AND a.status = 'active'`
-        : `SELECT a.id, a.email, a.first_name, a.phone, a.preferred_language, a.notification_prefs_json FROM admins a WHERE a.id = ? AND a.status = 'active'`,
+        ? `SELECT a.id, a.email, a.first_name, a.phone, a.preferred_language, a.notification_prefs_json FROM mailbox_access x JOIN admins a ON a.id = x.admin_id WHERE x.mailbox_id = ? AND a.status = 'active' AND a.role <> 'city_pipeline'`
+        : `SELECT a.id, a.email, a.first_name, a.phone, a.preferred_language, a.notification_prefs_json FROM admins a WHERE a.id = ? AND a.status = 'active' AND a.role <> 'city_pipeline'`,
       [mb.kind === "shared" ? mb.id : mb.owner_admin_id ?? 0],
     );
     for (const r of alertRows) {
@@ -35674,8 +35905,9 @@ async function syncMailFolder(
   }
   await saveDelta(link);
   await recomputeMailThreads(touched);
-  await alertInboundEmail(mb, fresh);
+  // CRM rules file first, so shared-folder alerts (City Pipeline-only staff) see where the mail ended up.
   if (folder === "inbox") await applyMailRules(mb, fresh);
+  await alertInboundEmail(mb, fresh);
   return { upserted, removed, done };
 }
 
@@ -36495,7 +36727,15 @@ async function sigInputFor(
 }
 
 /** Which signature a mailbox uses: its owner's, else the shared box's, else the company default design. */
-async function sigSourceFor(mb: MailboxRow) {
+/** signAs: someone with limited access replying from another person's mailbox signs as themselves. */
+async function sigSourceFor(mb: MailboxRow, signAs: number | null = null) {
+  if (signAs) {
+    const row = await loadSigRow("admin", signAs);
+    if (row) return { owner: { kind: "admin" as const, adminId: signAs }, row };
+    const co = await sigCompany();
+    if (!co.default_design) return null;
+    return { owner: { kind: "admin" as const, adminId: signAs }, row: { design: co.default_design as SigDesign, fields: {}, default_new: "full" as SigVariant, default_reply: "short" as SigVariant } };
+  }
   if (mb.owner_admin_id) {
     const row = await loadSigRow("admin", Number(mb.owner_admin_id));
     if (row) return { owner: { kind: "admin" as const, adminId: Number(mb.owner_admin_id) }, row };
@@ -36510,14 +36750,16 @@ async function sigSourceFor(mb: MailboxRow) {
 }
 
 /** Signature HTML for one send (null = none). Legacy free-text signature_html is the fallback. */
-async function signatureForSend(mb: MailboxRow, variant: SigVariant, lang: Lang): Promise<string | null> {
+async function signatureForSend(mb: MailboxRow, variant: SigVariant, lang: Lang, signAs: number | null = null): Promise<string | null> {
   if (variant === "none") return null;
-  const src = await sigSourceFor(mb);
+  const src = await sigSourceFor(mb, signAs);
   if (src) return renderEmailSignature(await sigInputFor(src.owner, { design: src.row.design, fields: cleanSigFields(src.row.fields) }, variant, lang));
-  return mb.signature_html ? sanitizeEmailHtml(mb.signature_html) : null;
+  // The mailbox's old free-text signature belongs to its owner, never to someone signing as themselves.
+  return mb.signature_html && !signAs ? sanitizeEmailHtml(mb.signature_html) : null;
 }
-async function signatureDefaults(mb: MailboxRow): Promise<{ new: SigVariant; reply: SigVariant; designed: boolean }> {
-  const src = await sigSourceFor(mb);
+async function signatureDefaults(mb: MailboxRow, signAs: number | null = null): Promise<{ new: SigVariant; reply: SigVariant; designed: boolean }> {
+  const src = await sigSourceFor(mb, signAs);
+  if (signAs && !src) return { new: "none", reply: "none", designed: false };
   return src ? { new: src.row.default_new, reply: src.row.default_reply, designed: true } : { new: mb.signature_html ? "full" : "none", reply: mb.signature_html ? "full" : "none", designed: false };
 }
 
@@ -36547,6 +36789,8 @@ async function sendMailFromMailbox(opts: {
   attachments?: MailAttachmentIn[];
   /** Signature for this email (omit = the mailbox defaults: new vs reply, recipient's language). */
   signature?: { variant?: unknown; lang?: unknown };
+  /** Sign as this staff member instead of the mailbox owner (limited-access replies). */
+  signAsAdminId?: number | null;
 }): Promise<{ ok: true; dry_run: boolean; thread_id: number | null }> {
   const { mailbox: mb } = opts;
   const replyTo = opts.replyToMessageId
@@ -36558,10 +36802,11 @@ async function sendMailFromMailbox(opts: {
   if (!replyTo && !subject) throw new HttpError(400, "validation.mailSubject");
   const bodyHtml = sanitizeEmailHtml(String(opts.html || "")).slice(0, 500_000);
   if (!bodyHtml.replace(/<[^>]+>/g, "").trim()) throw new HttpError(400, "validation.mailBody");
-  const sigDefaults = await signatureDefaults(mb);
+  const signAs = opts.signAsAdminId ?? null;
+  const sigDefaults = await signatureDefaults(mb, signAs);
   const variant = sigVariant(opts.signature?.variant, replyTo ? sigDefaults.reply : sigDefaults.new);
   const sigLang: Lang = opts.signature?.lang === "en" || opts.signature?.lang === "es" ? opts.signature.lang : await recipientLang(opts.to.length ? opts.to : replyTo?.from_email ? [String(replyTo.from_email)] : []);
-  const sig = await signatureForSend(mb, variant, sigLang);
+  const sig = await signatureForSend(mb, variant, sigLang, signAs);
   // Files too big to attach go in as secure download links, above the signature.
   const linksHtml = await mailFileLinksBlock(normalizeMailAttachments(opts.attachments || [], opts.adminId).filter((a) => a.as_link && a.pathname), Number(mb.id), opts.adminId, sigLang);
   const html = `${bodyHtml}${linksHtml}${sig ? `<br><br>${sig}` : ""}`;
@@ -36900,11 +37145,20 @@ function registerMailRoutes(app: Express) {
 
   const accessList = async (mailboxId: number) => {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT x.admin_id, x.can_send, CONCAT_WS(' ', a.first_name, a.last_name) AS name, a.email
+      `SELECT x.admin_id, x.can_send, CONCAT_WS(' ', a.first_name, a.last_name) AS name, a.email, a.role
        FROM mailbox_access x JOIN admins a ON a.id = x.admin_id WHERE x.mailbox_id = ? ORDER BY a.first_name`,
       [mailboxId],
     );
-    return rows.map((r) => ({ admin_id: Number(r.admin_id), can_send: Number(r.can_send) === 1, name: String(r.name || "").trim(), email: String(r.email) }));
+    const [grants] = await pool.query<RowDataPacket[]>(`SELECT admin_id, mail_folder_id FROM mailbox_access_folders WHERE mailbox_id = ?`, [mailboxId]);
+    return rows.map((r) => ({
+      admin_id: Number(r.admin_id),
+      can_send: Number(r.can_send) === 1,
+      name: String(r.name || "").trim(),
+      email: String(r.email),
+      // City Pipeline-only staff see city threads + these folders (and their subfolders), nothing else.
+      scoped: String(r.role) === "city_pipeline",
+      folder_ids: grants.filter((g) => Number(g.admin_id) === Number(r.admin_id)).map((g) => Number(g.mail_folder_id)),
+    }));
   };
   const listForManage = async () => {
     const [rows] = await pool.query<RowDataPacket[]>(
@@ -36916,6 +37170,8 @@ function registerMailRoutes(app: Express) {
   };
   const saveAccess = async (mailboxId: number, raw: unknown) => {
     if (!Array.isArray(raw)) return;
+    const [folders] = await pool.query<RowDataPacket[]>(`SELECT id FROM mail_folders WHERE mailbox_id = ?`, [mailboxId]);
+    const inBox = new Set(folders.map((f) => Number(f.id)));
     await pool.execute(`DELETE FROM mailbox_access WHERE mailbox_id = ?`, [mailboxId]);
     for (const x of raw.slice(0, 100)) {
       const adminId = Number((x as any)?.admin_id);
@@ -36925,6 +37181,10 @@ function registerMailRoutes(app: Express) {
         adminId,
         (x as any)?.can_send === false ? 0 : 1,
       ]);
+      // Shared folders (only used for City Pipeline-only staff; the access row cascade cleared the old ones).
+      const ids = Array.isArray((x as any)?.folder_ids) ? [...new Set(((x as any).folder_ids as unknown[]).map(Number))].filter((id) => inBox.has(id)).slice(0, 100) : [];
+      for (const fid of ids)
+        await pool.execute(`INSERT IGNORE INTO mailbox_access_folders (mailbox_id, admin_id, mail_folder_id) VALUES (?, ?, ?)`, [mailboxId, adminId, fid]);
     }
   };
 
@@ -36935,12 +37195,14 @@ function registerMailRoutes(app: Express) {
     route(async (_req, res) => {
       const user = portalUser(res);
       const ids = await visibleMailboxIds(user);
+      const scope = await mailScopeFor(user);
+      const sw = scope ? mailScopeSql(scope) : { sql: "1 = 1", params: [] as unknown[] };
       const [rows] = ids.length
         ? await pool.query<RowDataPacket[]>(
             `SELECT m.*, CONCAT_WS(' ', a.first_name, a.last_name) AS owner_name,
-               (SELECT COALESCE(SUM(t.unread_count), 0) FROM mail_threads t WHERE t.mailbox_id = m.id AND t.archived = 0) AS unread
+               (SELECT COALESCE(SUM(t.unread_count), 0) FROM mail_threads t WHERE t.mailbox_id = m.id AND t.archived = 0 AND ${sw.sql}) AS unread
              FROM mailboxes m LEFT JOIN admins a ON a.id = m.owner_admin_id WHERE m.id IN (?) ORDER BY m.owner_admin_id = ? DESC, m.kind, m.email`,
-            [ids, user.id],
+            [...sw.params, ids, user.id],
           )
         : [[] as RowDataPacket[]];
       const mailboxes = [];
@@ -36952,9 +37214,11 @@ function registerMailRoutes(app: Express) {
       res.json({
         ok: true,
         configured: graphConfigured(),
-        oauth_enabled: graphConfigured() && Boolean(mailTokenKey()),
+        oauth_enabled: graphConfigured() && Boolean(mailTokenKey()) && !scope,
         has_own_mailbox: rows.some((m) => Number(m.owner_admin_id) === user.id),
         can_manage: adminCan(user.role, "mail.manage"),
+        // City Pipeline-only staff: city threads + shared folders, reply only (no compose / organize / archive).
+        scoped: Boolean(scope),
         allowed_domains: mailAllowedDomains(),
         mailboxes,
       });
@@ -37119,6 +37383,12 @@ function registerMailRoutes(app: Express) {
       if (!ids.length) return res.json({ ok: true, threads: [], next_cursor: null });
       const where: string[] = ["t.mailbox_id IN (?)"];
       const params: unknown[] = [ids];
+      const scope = await mailScopeFor(user);
+      if (scope) {
+        const sw = mailScopeSql(scope);
+        where.push(sw.sql);
+        params.push(...sw.params);
+      }
       const folder = String(req.query.folder || "inbox");
       if (req.query.mail_folder_id) {
         where.push("EXISTS (SELECT 1 FROM mail_messages fm WHERE fm.thread_id = t.id AND fm.mail_folder_id = ?)");
@@ -37168,6 +37438,29 @@ function registerMailRoutes(app: Express) {
     }),
   );
 
+  // City page → Emails: threads with this city's contacts (saved address or same .gov domain) in the
+  // mailboxes I can open. City Pipeline-only staff only see mailboxes they were given.
+  app.get(
+    "/api/admin/city-pipeline/:id/emails",
+    requireAdmin("cities.read"),
+    route(async (req, res) => {
+      const user = portalUser(res);
+      const cityId = parseId(req.params.id);
+      const [contacts] = await pool.query<RowDataPacket[]>(`SELECT email FROM city_contacts WHERE city_id = ? AND email IS NOT NULL AND email <> ''`, [cityId]);
+      const patterns = cityMailLikePatterns(contacts.map((c) => c.email));
+      const ids = await visibleMailboxIds(user);
+      res.setHeader("Cache-Control", "no-store");
+      if (!patterns.length || !ids.length) return res.json({ ok: true, threads: [], has_contacts: patterns.length > 0 });
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT t.*, b.email AS mailbox_email FROM mail_threads t JOIN mailboxes b ON b.id = t.mailbox_id
+         WHERE t.mailbox_id IN (?) AND (${patterns.map(() => "CAST(t.participants_json AS CHAR) LIKE ?").join(" OR ")})
+         ORDER BY t.last_message_at DESC, t.id DESC LIMIT 25`,
+        [ids, ...patterns],
+      );
+      res.json({ ok: true, threads: rows.map(mapMailThread), has_contacts: true });
+    }),
+  );
+
   const loadThreadFor = async (user: { id: number; role?: AdminRole }, id: number) => {
     const [[t]] = (await pool.query<RowDataPacket[]>(
       `SELECT t.*, b.email AS mailbox_email FROM mail_threads t JOIN mailboxes b ON b.id = t.mailbox_id WHERE t.id = ? LIMIT 1`,
@@ -37175,7 +37468,8 @@ function registerMailRoutes(app: Express) {
     )) as unknown as [RowDataPacket[]];
     if (!t) throw new HttpError(404, "errors.notFound");
     const access = await mailboxAccess(user, Number(t.mailbox_id));
-    return { t, ...access };
+    const scope = await assertThreadInScope(user, id);
+    return { t, ...access, scoped: Boolean(scope) };
   };
 
   app.get(
@@ -37221,7 +37515,9 @@ function registerMailRoutes(app: Express) {
     anyStaff,
     route(async (req, res) => {
       const id = parseId(req.params.id);
-      await loadThreadFor(portalUser(res), id);
+      const { scoped } = await loadThreadFor(portalUser(res), id);
+      // Scoped staff only mark read / unread; archiving would move the mail out of the owner's Inbox.
+      if (scoped && req.body?.archived !== undefined) throw new HttpError(403, "errors.forbidden");
       if (req.body?.archived !== undefined) {
         await moveThreadInOutlook(id, Boolean(req.body.archived));
         await pool.execute(`UPDATE mail_threads SET archived = ? WHERE id = ?`, [req.body.archived ? 1 : 0, id]);
@@ -37235,6 +37531,8 @@ function registerMailRoutes(app: Express) {
 
   // ── Folders and rules ─────────────────────────────────────────────────────
   const sendableMailbox = async (user: { id: number; role?: AdminRole }, id: number) => {
+    // Organizing (folders, rules) is for staff with the whole mailbox, never scoped City Pipeline access.
+    if (user.role === "city_pipeline") throw new HttpError(403, "errors.forbidden");
     const { mailbox, canSend } = await mailboxAccess(user, id);
     if (!canSend) throw new HttpError(403, "errors.forbidden");
     return mailbox as unknown as MailboxRow;
@@ -37273,8 +37571,10 @@ function registerMailRoutes(app: Express) {
     route(async (req, res) => {
       const id = parseId(req.query.mailbox_id);
       await mailboxAccess(portalUser(res), id);
+      const scope = await mailScopeFor(portalUser(res));
+      const all = await listFolders(id);
       res.setHeader("Cache-Control", "no-store");
-      res.json({ ok: true, folders: await listFolders(id) });
+      res.json({ ok: true, folders: scope ? all.filter((f) => scope.folderIds.includes(f.id)) : all });
     }),
   );
   app.post(
@@ -37346,8 +37646,8 @@ function registerMailRoutes(app: Express) {
     anyStaff,
     route(async (req, res) => {
       const id = parseId(req.params.id);
-      const { t, canSend } = await loadThreadFor(portalUser(res), id);
-      if (!canSend) throw new HttpError(403, "errors.forbidden");
+      const { t, canSend, scoped } = await loadThreadFor(portalUser(res), id);
+      if (!canSend || scoped) throw new HttpError(403, "errors.forbidden");
       const f = req.body?.folder_id ? await folderIn(Number(t.mailbox_id), parseId(req.body.folder_id)) : null;
       const [msgs] = await pool.query<RowDataPacket[]>(`SELECT id, graph_id FROM mail_messages WHERE thread_id = ? AND direction = 'inbound' LIMIT 100`, [id]);
       let failed = 0;
@@ -37542,8 +37842,8 @@ function registerMailRoutes(app: Express) {
     anyStaff,
     route(async (req, res) => {
       const id = parseId(req.params.id);
-      const { canSend } = await loadThreadFor(portalUser(res), id);
-      if (!canSend) throw new HttpError(403, "errors.forbidden");
+      const { canSend, scoped } = await loadThreadFor(portalUser(res), id);
+      if (!canSend || scoped) throw new HttpError(403, "errors.forbidden");
       if (req.body?.confirm !== true) throw new HttpError(400, "validation.confirmRequired");
       const [msgs] = await pool.query<RowDataPacket[]>(
         `SELECT m.id, m.graph_id, b.email FROM mail_messages m JOIN mailboxes b ON b.id = m.mailbox_id WHERE m.thread_id = ?`,
@@ -37669,8 +37969,10 @@ function registerMailRoutes(app: Express) {
     anyStaff,
     route(async (req, res) => {
       const b = req.body || {};
-      const { mailbox } = await mailboxAccess(portalUser(res), parseId(b.mailbox_id));
-      const defaults = await signatureDefaults(mailbox);
+      const me = portalUser(res);
+      const { mailbox } = await mailboxAccess(me, parseId(b.mailbox_id));
+      const signAs = me.role === "city_pipeline" ? me.id : null;
+      const defaults = await signatureDefaults(mailbox, signAs);
       const to = Array.isArray(b.to) ? b.to.map(String).slice(0, 20) : [];
       const lang: Lang = b.lang === "en" || b.lang === "es" ? b.lang : await recipientLang(to);
       res.json({
@@ -37678,11 +37980,32 @@ function registerMailRoutes(app: Express) {
         lang,
         default_variant: b.mode === "reply" ? defaults.reply : defaults.new,
         designed: defaults.designed,
-        full: await signatureForSend(mailbox, "full", lang),
-        short: await signatureForSend(mailbox, "short", lang),
+        full: await signatureForSend(mailbox, "full", lang, signAs),
+        short: await signatureForSend(mailbox, "short", lang, signAs),
       });
     }),
   );
+  /**
+   * Scoped (City Pipeline-only) staff only reply on threads they can see, to people already on the thread or
+   * City Pipeline contacts (saved address or same .gov domain). No new emails, no forwards.
+   */
+  const assertScopedReply = async (
+    user: { id: number; role?: AdminRole },
+    mailboxId: number,
+    o: { mode: string; sourceId: number | null; to: string[]; cc: string[] },
+  ) => {
+    if (user.role !== "city_pipeline") return false;
+    if (!["reply", "replyAll"].includes(o.mode) || !o.sourceId) throw new HttpError(403, "errors.mailReplyOnly");
+    const [[src]] = (await pool.query<RowDataPacket[]>(`SELECT thread_id FROM mail_messages WHERE id = ? AND mailbox_id = ? LIMIT 1`, [o.sourceId, mailboxId])) as unknown as [RowDataPacket[]];
+    if (!src) throw new HttpError(404, "errors.notFound");
+    await assertThreadInScope(user, Number(src.thread_id));
+    const [[t]] = (await pool.query<RowDataPacket[]>(`SELECT participants_json FROM mail_threads WHERE id = ?`, [src.thread_id])) as unknown as [RowDataPacket[]];
+    const onThread = new Set((parseJsonCol(t?.participants_json) as Array<{ email: string }>).map((p) => normalizeEmail(p?.email)));
+    const rest = [...o.to, ...o.cc].map(normalizeEmail).filter((e) => e && !onThread.has(e));
+    const city = await cityContactsByEmail(rest);
+    if (rest.some((e) => !city.has(e))) throw new HttpError(403, "errors.mailRecipientNotAllowed");
+    return true;
+  };
   app.post(
     "/api/admin/mail/send",
     anyStaff,
@@ -37691,11 +38014,21 @@ function registerMailRoutes(app: Express) {
       const b = req.body || {};
       const { mailbox, canSend } = await mailboxAccess(user, parseId(b.mailbox_id));
       if (!canSend) throw new HttpError(403, "errors.forbidden");
+      const to = parseRecipients(b.to);
+      const cc = parseRecipients(b.cc);
+      const scoped = await assertScopedReply(user, Number(mailbox.id), {
+        mode: b.forward_message_id ? "forward" : b.reply_to_message_id ? (b.reply_all === true ? "replyAll" : "reply") : "new",
+        sourceId: b.reply_to_message_id ? parseId(b.reply_to_message_id) : null,
+        to,
+        cc,
+      });
       const out = await sendMailFromMailbox({
         mailbox,
         adminId: user.id,
-        to: parseRecipients(b.to),
-        cc: parseRecipients(b.cc),
+        // Someone replying from another person's mailbox with limited access signs as themselves.
+        signAsAdminId: scoped ? user.id : null,
+        to,
+        cc,
         subject: String(b.subject || ""),
         html: String(b.html || ""),
         replyToMessageId: b.forward_message_id ? parseId(b.forward_message_id) : b.reply_to_message_id ? parseId(b.reply_to_message_id) : null,
@@ -37715,11 +38048,12 @@ function registerMailRoutes(app: Express) {
 
   const loadMessageFor = async (user: { id: number; role?: AdminRole }, id: number) => {
     const [[m]] = (await pool.query<RowDataPacket[]>(
-      `SELECT m.id, m.graph_id, m.mailbox_id, b.email FROM mail_messages m JOIN mailboxes b ON b.id = m.mailbox_id WHERE m.id = ? LIMIT 1`,
+      `SELECT m.id, m.graph_id, m.mailbox_id, m.thread_id, b.email FROM mail_messages m JOIN mailboxes b ON b.id = m.mailbox_id WHERE m.id = ? LIMIT 1`,
       [id],
     )) as unknown as [RowDataPacket[]];
     if (!m) throw new HttpError(404, "errors.notFound");
     await mailboxAccess(user, Number(m.mailbox_id));
+    await assertThreadInScope(user, Number(m.thread_id));
     return m;
   };
   const listAttachments = async (m: RowDataPacket) => {
@@ -37812,6 +38146,7 @@ function registerMailRoutes(app: Express) {
         if (!src) throw new HttpError(404, "errors.notFound");
       }
       const lenient = (v: unknown) => (Array.isArray(v) ? v : []).map((x) => normalizeEmail(x)).filter(Boolean).slice(0, 50);
+      await assertScopedReply(user, Number(mailbox.id), { mode, sourceId, to: lenient(b.to), cc: lenient(b.cc) });
       // Drafts keep uploaded files by reference (pathname); only a few small legacy base64 ones inline.
       const atts = normalizeMailAttachments(b.attachments, user.id);
       if (atts.filter((a) => !a.pathname).reduce((n, a) => n + (a.size || 0), 0) > MAIL_INLINE_ATTACHMENT_BYTES)

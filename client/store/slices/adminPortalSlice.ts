@@ -497,6 +497,9 @@ export const createStaff = mutation("createStaff", async (body: Patch) =>
 export const updateStaff = mutation("staff", async (a: { id: number; patch: Patch }) =>
   (await api.patch(`/admin/staff/${a.id}`, a.patch)).data,
 );
+export const deleteStaff = mutation("deleteStaff", async (a: { id: number; confirm_name: string }) =>
+  (await api.delete(`/admin/staff/${a.id}`, { data: { confirm_name: a.confirm_name } })).data,
+);
 export const updateAdminPlan = mutation("plan", async (a: { id: number; patch: Patch }) =>
   (await api.patch(`/admin/plans/${a.id}`, a.patch)).data,
 );
@@ -568,6 +571,7 @@ const mutations = [
   updateCommission,
   createStaff,
   updateStaff,
+  deleteStaff,
   updateAdminPlan,
   saveAdminSettings,
   createNotifyExtra,

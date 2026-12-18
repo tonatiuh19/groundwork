@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
 import { Formik, Form } from "formik";
 import * as Yup from "yup";
-import { UserPlus } from "lucide-react";
+import { ChevronDown, Trash2, UserPlus } from "lucide-react";
+import type { AdminStaff } from "@shared/api";
 import { useTranslation } from "react-i18next";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   clearAdminSaveError,
   createStaff,
+  deleteStaff,
   fetchAdminStaff,
   updateStaff,
 } from "@/store/slices/adminPortalSlice";
+import DangerConfirmModal from "@/components/portal/DangerConfirmModal";
 import {
   DataTable,
+  type Column,
   ErrorNote,
   HeaderAction,
   InlineSelect,
@@ -46,6 +50,14 @@ export default function AdminStaff() {
   const [pendingDemote, setPendingDemote] = useState<PendingStatusChange | null>(
     null,
   );
+  // Delete (never signed in, no history): typed full name in DangerConfirmModal.
+  const [toDelete, setToDelete] = useState<AdminStaff | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Suspended / inactive staff live in a collapsed "Former staff" section so the team list stays current.
+  const current = items.filter((s) => s.status === "active");
+  const former = items.filter((s) => s.status !== "active");
+  const fullName = (s: AdminStaff) => `${s.first_name} ${s.last_name}`.trim();
 
   const load = () => void dispatch(fetchAdminStaff());
   useEffect(() => {
@@ -84,6 +96,68 @@ export default function AdminStaff() {
     applyPatch(id, { status: to });
   };
 
+  const columns: Column<AdminStaff>[] = [
+    {
+      key: "name",
+      headerKey: "pf.name",
+      render: (s) => (
+        <>
+          <strong>{fullName(s)}</strong>
+          {s.id === me?.id ? <span className="pf-badge pf-badge--muted">{t("admin.you")}</span> : null}
+          <br />
+          <span className="pf-muted">{s.email}</span>
+        </>
+      ),
+    },
+    {
+      key: "role",
+      headerKey: "admin.role",
+      render: (s) => (
+        <InlineSelect
+          ariaLabel={t("admin.role")}
+          value={s.role}
+          disabled={rowBusy.isRowLocked(s.id)}
+          options={enumOptions(t, "role", ROLES)}
+          onChange={(v) => applyPatch(s.id, { role: v })}
+        />
+      ),
+    },
+    {
+      key: "status",
+      headerKey: "pf.status",
+      render: (s) => (
+        <InlineSelect
+          ariaLabel={t("pf.status")}
+          value={s.status}
+          disabled={rowBusy.isRowLocked(s.id)}
+          options={enumOptions(t, "accountStatus", STATUSES)}
+          onChange={(v) => requestStatusChange(s.id, s.status, v, fullName(s))}
+        />
+      ),
+    },
+    { key: "login", headerKey: "admin.lastLogin", render: (s) => fmt.date(s.last_login_at) },
+    {
+      key: "actions",
+      headerKey: "pf.actions",
+      render: (s) =>
+        s.can_delete && s.id !== me?.id ? (
+          <button
+            type="button"
+            className="pf-icon-btn"
+            aria-label={t("admin.deleteStaff", { name: fullName(s) })}
+            title={t("admin.deleteStaff", { name: fullName(s) })}
+            disabled={rowBusy.isRowLocked(s.id)}
+            onClick={() => {
+              setDeleteError(null);
+              setToDelete(s);
+            }}
+          >
+            <Trash2 size={15} aria-hidden />
+          </button>
+        ) : null,
+    },
+  ];
+
   return (
     <div className="portal-page">
       <PageHeader
@@ -103,58 +177,21 @@ export default function AdminStaff() {
       <ErrorNote error={error} />
       {!open ? <ErrorNote error={saveError} /> : null}
       <DataTable
-        rows={items}
+        rows={current}
         loading={loading}
         rowKey={(s) => s.id}
-        columns={[
-          {
-            key: "name",
-            headerKey: "pf.name",
-            render: (s) => (
-              <>
-                <strong>{s.first_name} {s.last_name}</strong>
-                {s.id === me?.id ? <span className="pf-badge pf-badge--muted">{t("admin.you")}</span> : null}
-                <br />
-                <span className="pf-muted">{s.email}</span>
-              </>
-            ),
-          },
-          {
-            key: "role",
-            headerKey: "admin.role",
-            render: (s) => (
-              <InlineSelect
-                ariaLabel={t("admin.role")}
-                value={s.role}
-                disabled={rowBusy.isRowLocked(s.id)}
-                options={enumOptions(t, "role", ROLES)}
-                onChange={(v) => applyPatch(s.id, { role: v })}
-              />
-            ),
-          },
-          {
-            key: "status",
-            headerKey: "pf.status",
-            render: (s) => (
-              <InlineSelect
-                ariaLabel={t("pf.status")}
-                value={s.status}
-                disabled={rowBusy.isRowLocked(s.id)}
-                options={enumOptions(t, "accountStatus", STATUSES)}
-                onChange={(v) =>
-                  requestStatusChange(
-                    s.id,
-                    s.status,
-                    v,
-                    `${s.first_name} ${s.last_name}`.trim(),
-                  )
-                }
-              />
-            ),
-          },
-          { key: "login", headerKey: "admin.lastLogin", render: (s) => fmt.date(s.last_login_at) },
-        ]}
+        columns={columns}
       />
+      {former.length ? (
+        <details className="gw-staff-former">
+          <summary>
+            <ChevronDown size={16} aria-hidden className="gw-staff-former__chev" />
+            <span>{t("admin.formerStaff", { count: former.length })}</span>
+          </summary>
+          <p className="pf-muted">{t("admin.formerStaffHint")}</p>
+          <DataTable rows={former} loading={false} rowKey={(s) => s.id} columns={columns} />
+        </details>
+      ) : null}
 
       <AdminPhoneNumbersPanel className="gw-phone-panel mt-6" />
 
@@ -187,6 +224,29 @@ export default function AdminStaff() {
             .then(() => setPendingDemote(null));
         }}
       />
+
+      <DangerConfirmModal
+        open={Boolean(toDelete)}
+        titleKey="admin.deleteStaffTitle"
+        confirmText={toDelete ? fullName(toDelete) : undefined}
+        confirmLabel={t("admin.deleteStaffConfirm")}
+        busy={deleting}
+        error={deleteError}
+        onCancel={() => setToDelete(null)}
+        onConfirm={async (typed) => {
+          if (!toDelete) return;
+          setDeleting(true);
+          setDeleteError(null);
+          const r = await dispatch(deleteStaff({ id: toDelete.id, confirm_name: typed }));
+          setDeleting(false);
+          if (deleteStaff.fulfilled.match(r)) {
+            setToDelete(null);
+            load();
+          } else setDeleteError((r.payload as string) || "errors.server");
+        }}
+      >
+        <p>{toDelete ? t("admin.deleteStaffBody", { name: fullName(toDelete), email: toDelete.email }) : null}</p>
+      </DangerConfirmModal>
 
       <Modal open={open} titleKey="admin.addStaff" onClose={() => setOpen(false)}>
         <Formik

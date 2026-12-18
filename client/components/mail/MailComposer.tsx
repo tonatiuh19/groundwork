@@ -48,12 +48,15 @@ export default function MailComposer({
   open,
   mode,
   mailboxes,
+  scoped = false,
   onClose,
   onSent,
 }: {
   open: boolean;
   mode: ComposeMode | null;
   mailboxes: Mailbox[];
+  /** City Pipeline-only staff: replies only, no CRM templates or record search. */
+  scoped?: boolean;
   onClose: () => void;
   onSent: (threadId: number | null, dryRun: boolean) => void;
 }) {
@@ -275,6 +278,7 @@ export default function MailComposer({
                 setDirty(true);
               }}
             />
+            {!scoped ? (
             <TemplatePicker
               firstName={recipientName.split(" ")[0] || null}
               lastName={recipientName.split(" ").slice(1).join(" ") || null}
@@ -287,6 +291,7 @@ export default function MailComposer({
                 setDirty(true);
               }}
             />
+            ) : null}
             {draftId || hasContent ? (
               <button type="button" className="pf-btn pf-btn--sm gw-mail-compose__discard" onClick={() => void discard()} disabled={sending}>
                 <Trash2 size={14} aria-hidden /> {t("mail.discardDraft")}
@@ -332,9 +337,9 @@ export default function MailComposer({
             </select>
           </label>
         ) : null}
-        <RecipientInput label={t("mail.to")} value={to} onChange={touch(setTo)} autoFocus={needsTo && !to.length} />
+        <RecipientInput label={t("mail.to")} value={to} onChange={touch(setTo)} autoFocus={needsTo && !to.length} searchCrm={!scoped} />
         {showCc ? (
-          <RecipientInput label={t("mail.cc")} value={cc} onChange={touch(setCc)} />
+          <RecipientInput label={t("mail.cc")} value={cc} onChange={touch(setCc)} searchCrm={!scoped} />
         ) : (
           <button type="button" className="gw-linkbtn gw-mail-compose__cc" onClick={() => setShowCc(true)}>
             {t("mail.addCc")}

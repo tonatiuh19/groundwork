@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, CalendarClock, CheckCircle2, Mail, PauseCircle, PlayCircle, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import type { Mailbox, MailboxAccessEntry, MailboxSaveBody } from "@shared/api";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { clearMailErrors, deleteMailbox, fetchMailStatus, fetchManagedMailboxes, saveMailbox, syncMailboxNow } from "@/store/slices/mailSlice";
+import { clearMailErrors, deleteMailbox, fetchMailFolders, fetchMailStatus, fetchManagedMailboxes, saveMailbox, syncMailboxNow } from "@/store/slices/mailSlice";
 import { fetchAdminAssignees } from "@/store/slices/adminPortalSlice";
 import { BusyButton, ErrorNote } from "@/components/portal/kit";
 import { SideDrawer } from "@/components/portal/SideDrawer";
@@ -12,7 +12,7 @@ import { MultiSearchPicker } from "@/components/portal/SearchPickers";
 import SignatureBuilder from "@/components/signature/SignatureBuilder";
 import RichEditor from "./RichEditor";
 import { cn } from "@/lib/cn";
-import { formatRelative } from "./mailFormat";
+import { folderLabel, formatRelative } from "./mailFormat";
 
 type Draft = Required<Pick<MailboxSaveBody, "display_name" | "kind" | "mail_sync_enabled" | "calendar_sync_enabled" | "alert_all_mail">> & {
   email: string;
@@ -32,6 +32,12 @@ export default function MailboxesDrawer({ open, onClose, configured, domains }: 
   const [draft, setDraft] = useState<Draft>(blank);
   const [sigKey, setSigKey] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState<Mailbox | null>(null);
+  const editFolders = useAppSelector((s) => (typeof editing === "number" ? s.mail.folders[editing] : undefined));
+  useEffect(() => {
+    if (typeof editing === "number") void dispatch(fetchMailFolders(editing));
+  }, [dispatch, editing]);
+  // City Pipeline-only staff (outside architect) only ever get city threads + the folders picked for them.
+  const isScoped = (a: MailboxAccessEntry) => a.scoped || staff.find((s) => s.id === a.admin_id)?.role === "city_pipeline";
 
   useEffect(() => {
     if (!open) return;
@@ -170,7 +176,7 @@ export default function MailboxesDrawer({ open, onClose, configured, domains }: 
       {draft.access.length ? (
         <ul className="gw-mbx-access">
           {draft.access.map((a) => (
-            <li key={a.admin_id}>
+            <li key={a.admin_id} className={cn(isScoped(a) && "is-scoped")}>
               <span>{staffItems.find((s) => s.id === a.admin_id)?.label || a.name || `#${a.admin_id}`}</span>
               <label className="gw-check">
                 <input
@@ -178,8 +184,39 @@ export default function MailboxesDrawer({ open, onClose, configured, domains }: 
                   checked={a.can_send}
                   onChange={(e) => setDraft({ ...draft, access: draft.access.map((x) => (x.admin_id === a.admin_id ? { ...x, can_send: e.target.checked } : x)) })}
                 />
-                <span>{t("mail.manage.canSend")}</span>
+                <span>{isScoped(a) ? t("mail.manage.canReply") : t("mail.manage.canSend")}</span>
               </label>
+              {isScoped(a) ? (
+                <div className="gw-mbx-scope">
+                  <p className="pf-hint">{t("mail.manage.scopedHint")}</p>
+                  {typeof editing !== "number" ? null : editFolders?.length ? (
+                    <fieldset className="gw-mbx-scope__folders">
+                      <legend>{t("mail.manage.scopedFolders")}</legend>
+                      {editFolders.map((f) => (
+                        <label key={f.id} className="gw-check" data-depth={f.depth}>
+                          <input
+                            type="checkbox"
+                            checked={(a.folder_ids ?? []).includes(f.id)}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                access: draft.access.map((x) =>
+                                  x.admin_id === a.admin_id
+                                    ? { ...x, folder_ids: e.target.checked ? [...(x.folder_ids ?? []), f.id] : (x.folder_ids ?? []).filter((id) => id !== f.id) }
+                                    : x,
+                                ),
+                              })
+                            }
+                          />
+                          <span>{folderLabel(f)}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  ) : (
+                    <p className="pf-hint">{t("mail.manage.scopedNoFolders")}</p>
+                  )}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

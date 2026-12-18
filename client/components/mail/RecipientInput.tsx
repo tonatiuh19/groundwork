@@ -17,11 +17,14 @@ export default function RecipientInput({
   value,
   onChange,
   autoFocus,
+  searchCrm = true,
 }: {
   label: string;
   value: string[];
   onChange: (v: string[]) => void;
   autoFocus?: boolean;
+  /** false: typed addresses only (people without CRM access). */
+  searchCrm?: boolean;
 }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -35,8 +38,8 @@ export default function RecipientInput({
   const blurTimer = useRef<number>();
 
   useEffect(() => {
-    if (debounced.trim().length >= 2 && !debounced.includes("@")) void dispatch(searchRecords(debounced.trim()));
-  }, [debounced, dispatch]);
+    if (searchCrm && debounced.trim().length >= 2 && !debounced.includes("@")) void dispatch(searchRecords(debounced.trim()));
+  }, [debounced, dispatch, searchCrm]);
   useEffect(() => () => void dispatch(clearRecordSearch()), [dispatch]);
 
   const suggestions = useMemo(() => {

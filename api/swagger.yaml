@@ -961,6 +961,15 @@ paths:
       responses:
         "200": { description: "{ ok, client_token, pathname }" }
         "400": { description: "validation.documentFile | validation.documentTooLarge" }
+  /api/admin/city-pipeline/{id}/emails:
+    get:
+      summary: "City page Emails: threads with this city's contacts"
+      tags: [portal-admin]
+      description: "Requires `cities.read`. Threads in the mailboxes I can open whose participants include a saved contact of this city, or anyone at the same .gov domain as one. Newest first, up to 25. has_contacts=false when the city has no contact with an email. Never shown to City Partners."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ ok, threads: MailThread[], has_contacts }" }
   /api/admin/city-pipeline/{id}/documents:
     post:
       summary: "City document: register an uploaded file"
@@ -3655,9 +3664,9 @@ paths:
     get:
       summary: "Mail section bootstrap: mailboxes I can open, unread counts, setup state"
       tags: [portal-admin]
-      description: "Any staff. Own personal mailbox + shared mailboxes granted via mailbox_access; super_admin/admin see all. configured=false until OFFICE365_TENANT_ID / CLIENT_ID / CLIENT_SECRET are set."
+      description: "Any staff. Own personal mailbox + shared mailboxes granted via mailbox_access; super_admin/admin see all. configured=false until OFFICE365_TENANT_ID / CLIENT_ID / CLIENT_SECRET are set. City Pipeline-only staff (role city_pipeline): only mailboxes granted to them, scoped=true, unread counts only city threads + shared folders; every Mail route (threads, thread, attachments, folders, send, drafts) applies that scope (404 outside it); they can mark read and reply, never compose, forward, archive, move, delete or organize (403)."
       responses:
-        "200": { description: "{ ok, configured, can_manage, allowed_domains, mailboxes[] }" }
+        "200": { description: "{ ok, configured, oauth_enabled, has_own_mailbox, can_manage, scoped, allowed_domains, mailboxes[] }" }
   /api/admin/mail/mailboxes:
     get:
       summary: "Connected Microsoft 365 mailboxes with access lists (admin)"
@@ -3668,7 +3677,7 @@ paths:
     post:
       summary: "Connect a Microsoft 365 mailbox"
       tags: [portal-admin]
-      description: "Perm mail.manage. Body { email, kind personal|shared, owner_admin_id (personal), display_name?, mail_sync_enabled?, calendar_sync_enabled?, alert_all_mail? (bell + text for every inbound email, not only CRM people / city contacts), signature_html?, access?: [{admin_id, can_send}] }. Only MAIL_ALLOWED_DOMAINS (default groundworkcapitalgroup.com; "*" = any mailbox in the tenant). Probes Graph (inbox + calendar) before saving, then runs the first sync."
+      description: "Perm mail.manage. Body { email, kind personal|shared, owner_admin_id (personal), display_name?, mail_sync_enabled?, calendar_sync_enabled?, alert_all_mail? (bell + text for every inbound email, not only CRM people / city contacts), signature_html?, access?: [{admin_id, can_send, folder_ids? (City Pipeline-only staff: folders they see besides city threads, subfolders included; mailbox_access_folders)}] }. GET returns access[] with scoped + folder_ids. Only MAIL_ALLOWED_DOMAINS (default groundworkcapitalgroup.com; "*" = any mailbox in the tenant). Probes Graph (inbox + calendar) before saving, then runs the first sync."
       responses:
         "201": { description: "{ ok, id, sync, mailboxes[] }" }
         "400": { description: "validation.mailboxDomain | validation.mailboxOwner | errors.mailboxNotFound | errors.mailboxAccessDenied" }
@@ -3745,7 +3754,7 @@ paths:
     post:
       summary: "Send or reply from a connected mailbox (Graph sendMail / reply / replyAll)"
       tags: [portal-admin]
-      description: "Staff with can_send on the mailbox. Body { mailbox_id, to[], cc[], subject, html, reply_to_message_id?, reply_all?, forward_message_id? (needs to; original + attachments included), draft_id? (removed after sending), attachments?: [{name, content_type, base64}] } (3 MB total). Replies and forwards keep the earlier conversation quoted (Graph comment). Mailbox signature appended. NOTIFY_SANDBOX / Vitest: never sent, stored in the thread with a sandbox id (dry_run true)."
+      description: "Staff with can_send on the mailbox. Body { mailbox_id, to[], cc[], subject, html, reply_to_message_id?, reply_all?, forward_message_id? (needs to; original + attachments included), draft_id? (removed after sending), attachments?: [{name, content_type, base64}] } (3 MB total). Replies and forwards keep the earlier conversation quoted (Graph comment). Mailbox signature appended. NOTIFY_SANDBOX / Vitest: never sent, stored in the thread with a sandbox id (dry_run true). City Pipeline-only staff: reply / reply all only on a thread in their scope (403 errors.mailReplyOnly for new or forward), recipients must already be on the thread or be City Pipeline contacts (saved address or same .gov domain; 403 errors.mailRecipientNotAllowed); signed with their own signature (else the company default), never the mailbox owner's."
       responses:
         "201": { description: "{ ok, dry_run, thread_id }" }
         "413": { description: "validation.mailAttachmentsTooLarge" }
@@ -3758,7 +3767,7 @@ paths:
     put:
       summary: "Save a draft (autosave); mirrored to the mailbox's Outlook Drafts"
       tags: [portal-admin]
-      description: "Needs can_send on the mailbox. Body { id?, mailbox_id, mode, source_message_id? (reply/forward), to[], cc[], subject, html, attachments[] (3 MB) }. Replies/forwards are re-created in Outlook (createReply / createReplyAll / createForward) so the quoted conversation stays; attachments stay in the CRM draft. Sandbox: CRM only. Drafts untouched for 60 days are removed by the mail-sync cron."
+      description: "Needs can_send on the mailbox. Body { id?, mailbox_id, mode, source_message_id? (reply/forward), to[], cc[], subject, html, attachments[] (3 MB) }. Replies/forwards are re-created in Outlook (createReply / createReplyAll / createForward) so the quoted conversation stays; attachments stay in the CRM draft. Sandbox: CRM only. Drafts untouched for 60 days are removed by the mail-sync cron. City Pipeline-only staff: reply drafts on threads in their scope only, same recipient rule as send."
       responses:
         "200": { description: "{ ok, draft }" }
         "413": { description: "validation.mailAttachmentsTooLarge" }
@@ -5198,7 +5207,7 @@ paths:
     get:
       summary: "List admin staff"
       tags: [portal-admin]
-      description: "Requires gw_admin_sid and permission `staff`."
+      description: "Requires gw_admin_sid and permission `staff`. Each row has can_delete (never signed in and no history anywhere in the CRM)."
       responses:
         "200": { description: "OK" }
         "401": { description: "Not signed in" }
@@ -5218,7 +5227,7 @@ paths:
                 first_name: { type: string }
                 last_name: { type: string }
                 email: { type: string, format: email }
-                role: { type: string, enum: [super_admin, admin, agent, finance, content] }
+                role: { type: string, enum: [super_admin, admin, agent, finance, content, city_pipeline] }
                 preferred_language: { type: string, enum: [en, es] }
       responses:
         "201": { description: "Created" }
@@ -5226,6 +5235,17 @@ paths:
         "401": { description: "Not signed in" }
         "403": { description: "Wrong portal, missing permission, or foreign Origin on a mutation (CSRF guard)" }
   /api/admin/staff/{id}:
+    delete:
+      summary: "Delete a staff member who never signed in and has no history"
+      tags: [portal-admin]
+      description: "Permission `staff` (super_admin). Body { confirm_name } = the person's full name (case-insensitive). History = any row in a column that points at staff (foreign keys to admins plus FK-less *admin* / *_by columns, read from information_schema); sign-in codes, sessions and bells to them go with them. People with history are suspended instead (Former staff)."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "{ ok }" }
+        "400": { description: "validation.confirmStaffName" }
+        "404": { description: "errors.notFound" }
+        "409": { description: "errors.cannotDeleteSelf | errors.lastSuperAdmin | errors.staffHasHistory" }
     patch:
       summary: "Change role/status/name. Cannot change own role/status (errors.cannotDemoteSelf); keeps at least one active super_admin (errors.lastSuperAdmin)"
       tags: [portal-admin]
@@ -5240,7 +5260,7 @@ paths:
               type: object
               description: "Any subset of fields"
               properties:
-                role: { type: string }
+                role: { type: string, enum: [super_admin, admin, agent, finance, content, city_pipeline] }
                 status: { type: string, enum: [active, inactive, suspended] }
                 first_name: { type: string }
                 last_name: { type: string }

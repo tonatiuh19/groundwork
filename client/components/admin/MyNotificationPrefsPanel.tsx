@@ -32,6 +32,8 @@ export default function MyNotificationPrefsPanel({ className }: Props) {
     prefsError,
   } = useAppSelector((s) => s.adminNotifications);
   const [typesOpen, setTypesOpen] = useState(false);
+  // City Pipeline-only staff (outside architect): their only alert is new city email, by bell or email (never text).
+  const pipelineOnly = useAppSelector((s) => s.portalAuth.admin.user?.role) === "city_pipeline";
 
   useEffect(() => {
     void dispatch(fetchMyNotifyPrefs());
@@ -70,6 +72,35 @@ export default function MyNotificationPrefsPanel({ className }: Props) {
       updateMyNotifyPrefs({ [channel]: { [eventKey]: value } }),
     );
   };
+
+  if (pipelineOnly) {
+    return (
+      <section className={cn("pf-card gw-my-notify", className)}>
+        <div className="gw-team-notify-card-head">
+          <Bell size={16} aria-hidden />
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-foreground m-0">{t("admin.myNotifyTitle")}</h2>
+            <p className="pf-muted mt-1 mb-0">{t("admin.myNotifyCityMailLead")}</p>
+          </div>
+        </div>
+        <ErrorNote error={prefsError} />
+        <div className="gw-team-notify-channels mt-4">
+          {NOTIFY_CHANNELS.filter(({ key }) => key !== "sms").map(({ key, icon: Icon }) => (
+            <div key={key} className="gw-team-notify-channel">
+              <Icon size={14} aria-hidden />
+              <span>{t(`admin.notifyChannel.${key}`)}</span>
+              <ChannelSwitch
+                checked={prefs[key].inbound_email !== false}
+                disabled={prefsSaving}
+                ariaLabel={t(`admin.notifyChannel.${key}`)}
+                onChange={(v) => toggleEvent(key, "inbound_email", v)}
+              />
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className={cn("pf-card gw-my-notify", className)}>

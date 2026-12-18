@@ -12,8 +12,9 @@ import { useFormatters } from "@/lib/format";
 import { CityMeetingsPanel } from "@/components/city/CityPartnerRequests";
 import CityAppointmentsPanel from "@/components/city/CityAppointmentsPanel";
 import CityDocumentsPanel from "@/components/city/CityDocumentsPanel";
+import CityEmailsPanel from "@/components/city/CityEmailsPanel";
 
-type Tab = "pipeline" | "activity" | "intel" | "meetings" | "documents";
+type Tab = "pipeline" | "activity" | "intel" | "meetings" | "documents" | "emails";
 const today = () => new Date().toISOString().slice(0, 10);
 
 function PipelineForm({ scope, d }: { scope: CityScope; d: CityDetail }) {
@@ -384,6 +385,8 @@ export default function CityDetailView({ scope, id }: { scope: CityScope; id: nu
           { value: "meetings" as const, labelKey: "cityPartner.tabMeetings" },
           // Staff only: plans and paperwork submitted to the city.
           ...(scope === "admin" ? [{ value: "documents" as const, labelKey: "cityDocs.tab", count: d.documents?.length || null }] : []),
+          // Staff only: email with this city's contacts (never shown to City Partners).
+          ...(scope === "admin" ? [{ value: "emails" as const, labelKey: "cityPartner.tabEmails" }] : []),
         ]}
       />
       <section className="pf-card">
@@ -400,6 +403,7 @@ export default function CityDetailView({ scope, id }: { scope: CityScope; id: nu
           </fieldset>
         ) : null}
         {tab === "documents" && scope === "admin" ? <CityDocumentsPanel d={d} /> : null}
+        {tab === "emails" && scope === "admin" ? <CityEmailsPanel cityId={d.city.id} /> : null}
         {tab === "meetings" && scope === "city" ? <CityMeetingsPanel cityId={d.city.id} cityName={d.city.name} /> : null}
         {tab === "meetings" && scope === "admin" ? <CityAppointmentsPanel cityId={d.city.id} /> : null}
       </section>

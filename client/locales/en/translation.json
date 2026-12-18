@@ -299,7 +299,8 @@
     "signatureBannerImage": "Add the banner image link (https) or turn the banner off.",
     "officePhoneRequired": "Enter the office phone (10 digits). It's shown in every email and on the website.",
     "officeAddressRequired": "Enter the office address. It's shown in signatures, PDFs and on the website.",
-    "mailFolderTooDeep": "Folders can go 3 levels deep. Pick a higher folder."
+    "mailFolderTooDeep": "Folders can go 3 levels deep. Pick a higher folder.",
+    "confirmStaffName": "Type the person's full name exactly to confirm."
   },
   "errors": {
     "mailFileExpired": "This download link has expired. Ask the sender for a new one.",
@@ -481,7 +482,11 @@
     "aiKeyInvalid": "The AI key isn't working. Tell an admin.",
     "aiKeyMissing": "AI isn't set up yet. Tell an admin.",
     "signaturePersonalMailbox": "Personal mailboxes use their owner's signature (Profile → Email signature).",
-    "mailFolderHasSubfolders": "Delete or move the folders inside it first."
+    "mailFolderHasSubfolders": "Delete or move the folders inside it first.",
+    "staffHasHistory": "This person has history in the CRM, so they can't be deleted. Set them to Suspended instead; they'll move to Former staff.",
+    "cannotDeleteSelf": "You can't delete yourself.",
+    "mailReplyOnly": "You can only reply on emails shared with you.",
+    "mailRecipientNotAllowed": "You can only write to people on this email or city contacts."
   },
   "getCreditReport": {
     "metaTitle": "Free credit report · No score impact",
@@ -1517,7 +1522,14 @@
     "eventImageReplace": "Replace image",
     "eventImageUploading": "Uploading…",
     "eventImageUseLink": "Use an image link instead",
-    "eventImageUrlHint": "Only a direct link to a picture (ends in .jpg, .png or .webp), not a website."
+    "eventImageUrlHint": "Only a direct link to a picture (ends in .jpg, .png or .webp), not a website.",
+    "formerStaff": "Former staff ({{count}})",
+    "formerStaffHint": "Suspended and inactive staff. They can't sign in and aren't offered anywhere; their history stays. Set them back to Active to restore access.",
+    "deleteStaff": "Delete {{name}}",
+    "deleteStaffTitle": "Delete staff member",
+    "deleteStaffBody": "{{name}} ({{email}}) has never signed in and has nothing in the CRM, so they can be removed completely. This can't be undone.",
+    "deleteStaffConfirm": "Delete staff member",
+    "myNotifyCityMailLead": "New emails from cities, in the mailboxes Groundwork shared with you."
   },
   "aff": {
     "clicks": "Link clicks",
@@ -4008,7 +4020,11 @@
       "authApp": "Organization access",
       "emailHintAny": "Any mailbox in the organization's Microsoft 365.",
       "alertAll": "Text and bell for every email",
-      "alertAllHint": "Off: alerts only for email from CRM people and city contacts. On: every new email alerts the owner (shared mailboxes: everyone with access), newsletters included. Each person's Inbound email setting still applies."
+      "alertAllHint": "Off: alerts only for email from CRM people and city contacts. On: every new email alerts the owner (shared mailboxes: everyone with access), newsletters included. Each person's Inbound email setting still applies.",
+      "canReply": "Can reply",
+      "scopedHint": "City Pipeline only: sees emails with city contacts (saved address or same .gov domain) plus the folders picked below. Gets a bell and an email for each new one, never a text.",
+      "scopedFolders": "Also share these folders (subfolders included)",
+      "scopedNoFolders": "No folders yet. Create one under Folders and rules to share it."
     },
     "connectMicrosoft": "Connect with Microsoft",
     "connectHint": "Sign in with your Microsoft work or personal account. Only your own mailbox and calendar are shared with the CRM, and you can disconnect anytime.",
@@ -4093,7 +4109,9 @@
       "editingRule": "Editing {{name}}",
       "saveRule": "Save rule",
       "outlookNoCity": "Sender type (CRM people, city contacts) works only in CRM rules."
-    }
+    },
+    "noMailboxScoped": "Groundwork hasn't shared a mailbox with you yet. Ask an admin to add you to one under Mail, Mailboxes.",
+    "scopedNote": "You see emails with city contacts and the folders Groundwork shared with you. You can reply on these threads; new emails go through Groundwork staff."
   },
   "notifyRouting": {
     "title": "Who gets what",
@@ -5442,7 +5460,11 @@
     "voidReasonPh": "e.g. Rate changed to $1.00",
     "cityAppointmentsLead": "Every appointment tagged with this city: staff-booked and City Partner meetings. Each one also goes into the history.",
     "cityAppointmentsEmpty": "No appointments in this city yet. Pick this city when scheduling one.",
-    "bookedByPartner": "Booked by {{company}}"
+    "bookedByPartner": "Booked by {{company}}",
+    "tabEmails": "Emails",
+    "cityEmailsLead": "Email with this city's contacts (saved address or anyone at the same .gov domain).",
+    "cityEmailsEmpty": "No emails with this city yet.",
+    "cityEmailsNoContacts": "Add a city contact with an email (City sheet tab) to see their emails here."
   },
   "danger": {
     "typeToConfirm": "Type \"{{text}}\" to confirm",

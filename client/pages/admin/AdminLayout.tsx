@@ -39,9 +39,11 @@ export default function AdminLayout() {
   const location = useLocation();
   const scorecards = useScorecardEnabled();
   const mailUnread = useAppSelector((s) => (s.mail.status?.mailboxes ?? []).reduce((n, m) => n + m.unread, 0));
+  // City Pipeline-only staff get Mail only once a mailbox was shared with them (city threads + picked folders).
+  const pipelineMail = useAppSelector((s) => (s.mail.status?.mailboxes.length ?? 0) > 0);
   // Mail unread badge: load once signed in, refresh every 2 minutes.
   useEffect(() => {
-    if (!adminId || pipelineOnly) return;
+    if (!adminId) return;
     void dispatch(fetchMailStatus());
     const id = window.setInterval(() => void dispatch(fetchMailStatus()), 120_000);
     return () => window.clearInterval(id);
@@ -50,17 +52,20 @@ export default function AdminLayout() {
     (s) => !!s.portalAuth.admin.user?.conversations_enabled,
   );
 
-  if (pipelineOnly && !/^\/admin\/(city-pipeline|profile)(\/|$)/.test(location.pathname)) {
+  if (pipelineOnly && !/^\/admin\/(city-pipeline|profile|mail)(\/|$)/.test(location.pathname)) {
     return <Navigate to="/admin/city-pipeline" replace />;
   }
 
   const shell = pipelineOnly ? (
     <PortalShell
-      tabs={["/admin/city-pipeline"]}
+      tabs={pipelineMail ? ["/admin/city-pipeline", "/admin/mail"] : ["/admin/city-pipeline"]}
       actor="admin"
       loginPath="/admin/login"
       titleKey="portalNav.adminTitle"
-      nav={[{ to: "/admin/city-pipeline", labelKey: "cityPartner.navPipeline", icon: MapPinned, perm: "cities.read" }]}
+      nav={[
+        { to: "/admin/city-pipeline", labelKey: "cityPartner.navPipeline", icon: MapPinned, perm: "cities.read" },
+        ...(pipelineMail ? [{ to: "/admin/mail", labelKey: "portalNav.mail", icon: Mail, badge: mailUnread }] : []),
+      ]}
     />
   ) : (
     <PortalShell

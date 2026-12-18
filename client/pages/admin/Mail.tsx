@@ -155,6 +155,7 @@ export default function AdminMail() {
   // Deep link from record pages: /admin/mail?compose=1&to=a@b.com&subject=…
   useEffect(() => {
     if (params.get("compose") !== "1" || !status) return;
+    if (status.scoped) return void setParam({ compose: null, to: null, subject: null });
     setCompose({ kind: "new", to: (params.get("to") || "").split(",").filter(Boolean), subject: params.get("subject") || "", mailboxId });
     setParam({ compose: null, to: null, subject: null });
   }, [params, status, mailboxId, setParam]);
@@ -180,6 +181,8 @@ export default function AdminMail() {
   }, [toast]);
 
   const mailboxes = status?.mailboxes ?? [];
+  // City Pipeline-only staff: city threads + folders shared with them; read and reply only.
+  const scoped = Boolean(status?.scoped);
   const current = mailboxes.find((m) => m.id === mailboxId) || null;
   const totalUnread = mailboxes.reduce((n, m) => n + m.unread, 0);
   const lastSync = mailboxes
@@ -226,7 +229,7 @@ export default function AdminMail() {
             <MailIcon size={28} />
           </span>
           <h2>{t("mail.noMailboxTitle")}</h2>
-          <p>{status.can_manage ? t("mail.noMailboxAdmin") : status.oauth_enabled ? t("mail.noMailboxConnect") : t("mail.noMailboxStaff")}</p>
+          <p>{status.scoped ? t("mail.noMailboxScoped") : status.can_manage ? t("mail.noMailboxAdmin") : status.oauth_enabled ? t("mail.noMailboxConnect") : t("mail.noMailboxStaff")}</p>
           <ErrorNote error={connectError} />
           {connectButton(true)}
           {status.oauth_enabled && !status.has_own_mailbox ? <p className="pf-hint">{t("mail.connectHint")}</p> : null}
@@ -261,11 +264,18 @@ export default function AdminMail() {
               <Settings2 size={14} aria-hidden /> <span className="gw-hide-sm">{t("mail.mailboxes")}</span>
             </button>
           ) : null}
-          <button type="button" className="pf-btn pf-btn--sm pf-btn--gold" onClick={() => setCompose({ kind: "new", mailboxId })}>
-            <PenSquare size={14} aria-hidden /> {t("mail.compose")}
-          </button>
+          {!scoped ? (
+            <button type="button" className="pf-btn pf-btn--sm pf-btn--gold" onClick={() => setCompose({ kind: "new", mailboxId })}>
+              <PenSquare size={14} aria-hidden /> {t("mail.compose")}
+            </button>
+          ) : null}
         </div>
       </div>
+      {scoped ? (
+        <p className="gw-mail-scope-note" role="note">
+          {t("mail.scopedNote")}
+        </p>
+      ) : null}
 
       <ErrorNote error={statusError} />
       <ErrorNote error={connectError} />
@@ -306,7 +316,7 @@ export default function AdminMail() {
             </button>
           ))}
         </div>
-        {mailboxId ? (
+        {mailboxId && (!scoped || customFolders?.length) ? (
           <div className="gw-mail-custom">
             <label className="gw-mail-select">
               <span className="sr-only">{t("mail.organize.folders")}</span>
@@ -320,9 +330,11 @@ export default function AdminMail() {
               </select>
               <ChevronDown size={14} aria-hidden />
             </label>
-            <button type="button" className="pf-btn pf-btn--sm" onClick={() => setOrganize(true)}>
-              <FolderCog size={14} aria-hidden /> {t("mail.organize.open")}
-            </button>
+            {!scoped ? (
+              <button type="button" className="pf-btn pf-btn--sm" onClick={() => setOrganize(true)}>
+                <FolderCog size={14} aria-hidden /> {t("mail.organize.open")}
+              </button>
+            ) : null}
           </div>
         ) : null}
         <div className="gw-mail-search">
@@ -333,9 +345,11 @@ export default function AdminMail() {
           <button type="button" className={cn("gw-mail-chip", unread && "is-on")} aria-pressed={unread} onClick={() => setUnread(!unread)}>
             {t("mail.unreadOnly")}
           </button>
-          <button type="button" className={cn("gw-mail-chip", linked && "is-on")} aria-pressed={linked} onClick={() => setLinked(!linked)}>
-            {t("mail.crmOnly")}
-          </button>
+          {!scoped ? (
+            <button type="button" className={cn("gw-mail-chip", linked && "is-on")} aria-pressed={linked} onClick={() => setLinked(!linked)}>
+              {t("mail.crmOnly")}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -457,6 +471,7 @@ export default function AdminMail() {
                     >
                       <MailIcon size={14} aria-hidden /> <span className="gw-hide-sm">{t("mail.markUnread")}</span>
                     </button>
+                    {!scoped ? (
                     <button
                       type="button"
                       className="pf-btn pf-btn--sm"
@@ -469,7 +484,8 @@ export default function AdminMail() {
                       {open.thread.archived ? <ArchiveRestore size={14} aria-hidden /> : <Archive size={14} aria-hidden />}{" "}
                       <span className="gw-hide-sm">{open.thread.archived ? t("mail.unarchive") : t("mail.archive")}</span>
                     </button>
-                    {open.can_send && openFolders?.length ? (
+                    ) : null}
+                    {open.can_send && !scoped && openFolders?.length ? (
                       <label className="gw-mail-select gw-mail-move">
                         <span className="sr-only">{t("mail.organize.moveTo")}</span>
                         <select
@@ -495,7 +511,7 @@ export default function AdminMail() {
                         <ChevronDown size={14} aria-hidden />
                       </label>
                     ) : null}
-                    {open.can_send ? (
+                    {open.can_send && !scoped ? (
                       <button type="button" className="pf-btn pf-btn--sm pf-btn--danger-ghost" onClick={() => setConfirmDelete(open.thread.id)} aria-label={t("mail.delete")}>
                         <Trash2 size={14} aria-hidden /> <span className="gw-hide-sm">{t("mail.delete")}</span>
                       </button>
@@ -510,7 +526,11 @@ export default function AdminMail() {
                   <header className="gw-mail-conv__head">
                     <h2>{open.thread.subject || t("mail.noSubject")}</h2>
                     <div className="gw-mail-conv__meta">
-                      {open.thread.match ? (
+                      {open.thread.match && scoped ? (
+                        <span className={cn("gw-mail-person", `is-${open.thread.match.kind}`)}>
+                          <UserRound size={13} aria-hidden /> {open.thread.match.name} · {t(`mail.kind.${open.thread.match.kind}`)}
+                        </span>
+                      ) : open.thread.match ? (
                         <Link className={cn("gw-mail-person", `is-${open.thread.match.kind}`)} to={recordPath(open.thread.match)}>
                           <UserRound size={13} aria-hidden /> {open.thread.match.name} · {t(`mail.kind.${open.thread.match.kind}`)}
                         </Link>
@@ -525,7 +545,7 @@ export default function AdminMail() {
                       key={m.id}
                       m={m}
                       lang={lang}
-                      onForward={open.can_send ? () => setCompose({ kind: "forward", message: m, mailboxId: open.thread.mailbox_id, subject: open.thread.subject }) : undefined}
+                      onForward={open.can_send && !scoped ? () => setCompose({ kind: "forward", message: m, mailboxId: open.thread.mailbox_id, subject: open.thread.subject }) : undefined}
                       defaultOpen={i === open.messages.length - 1 || !m.is_read}
                       attachments={attachments[m.id]}
                       onLoadAttachments={() => void dispatch(fetchMailAttachments(m.id))}
@@ -541,9 +561,11 @@ export default function AdminMail() {
                           <ReplyAll size={15} aria-hidden /> {t("mail.replyAll")}
                         </button>
                       ) : null}
-                      <button type="button" className="pf-btn" onClick={() => setCompose({ kind: "forward", message: lastMessage, mailboxId: open.thread.mailbox_id, subject: open.thread.subject })}>
-                        <Forward size={15} aria-hidden /> {t("mail.forward")}
-                      </button>
+                      {!scoped ? (
+                        <button type="button" className="pf-btn" onClick={() => setCompose({ kind: "forward", message: lastMessage, mailboxId: open.thread.mailbox_id, subject: open.thread.subject })}>
+                          <Forward size={15} aria-hidden /> {t("mail.forward")}
+                        </button>
+                      ) : null}
                     </div>
                   ) : open && !open.can_send ? (
                     <p className="pf-hint">{t("mail.readOnlyAccess")}</p>
@@ -594,6 +616,7 @@ export default function AdminMail() {
         open={Boolean(compose)}
         mode={compose}
         mailboxes={mailboxes}
+        scoped={scoped}
         onClose={() => {
           setCompose(null);
           void dispatch(fetchMailDrafts());

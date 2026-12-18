@@ -13758,6 +13758,17 @@ a.gw-appt-item__meta {
   flex-wrap: wrap;
   gap: 0.4rem;
 }
+/* City Pipeline-only staff: what this Mail view shows. */
+.gw-mail-scope-note {
+  margin: 0;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid #ecd08f;
+  border-radius: 12px;
+  background: #fff9ec;
+  color: #5a4210;
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
 .gw-mail-alert {
   display: flex;
   flex-wrap: wrap;
@@ -14658,6 +14669,34 @@ a.gw-appt-item__meta {
   background: #fff;
   border: 1px solid #f0e8d6;
   font-size: 0.85rem;
+}
+/* City Pipeline-only staff on a mailbox: city threads + the folders picked here. */
+.gw-mbx-scope {
+  flex-basis: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.gw-mbx-scope .pf-hint {
+  margin: 0;
+}
+.gw-mbx-scope__folders {
+  margin: 0;
+  padding: 0.4rem 0.55rem;
+  border: 1px dashed #ecd08f;
+  border-radius: 8px;
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.gw-mbx-scope__folders legend {
+  padding: 0 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.gw-mbx-scope__folders .gw-check span {
+  overflow-wrap: anywhere;
 }
 .gw-mbx-setup {
   padding: 0.9rem 1rem;
@@ -20959,6 +20998,83 @@ button.sc-metric:hover {
 }
 
 /* Staff City Pipeline → Meetings tab: appointments tagged with the city */
+/* City page → Emails */
+.gw-city-mail {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.gw-city-mail__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.gw-city-mail__item {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #f0e8d6;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  text-decoration: none;
+  min-width: 0;
+}
+.gw-city-mail__item:hover,
+.gw-city-mail__item:focus-visible {
+  border-color: #ecd08f;
+  background: #fffaf0;
+}
+.gw-city-mail__item > svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: #b08a2e;
+}
+.gw-city-mail__body {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+.gw-city-mail__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.gw-city-mail__row strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gw-city-mail__item.is-unread .gw-city-mail__row strong,
+.gw-city-mail__item.is-unread .gw-city-mail__subject {
+  font-weight: 700;
+}
+.gw-city-mail__row time {
+  flex: none;
+  font-size: 0.76rem;
+  color: var(--muted, #6b6b6b);
+}
+.gw-city-mail__subject {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.gw-city-mail__snippet {
+  font-size: 0.8rem;
+  color: var(--muted, #6b6b6b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .gw-city-appts {
   display: grid;
   gap: 0.75rem;
@@ -22248,4 +22364,38 @@ button.sc-metric:hover {
   .gw-composer--stacked .gw-composer__send {
     width: auto;
   }
+}
+
+/* Staff → Former staff: suspended / inactive people, collapsed under the team table. */
+.gw-staff-former {
+  margin-top: 1.25rem;
+  border: 1px solid #e4d8c4;
+  border-radius: 12px;
+  background: #fffdf8;
+  padding: 0.25rem 0.9rem;
+  max-width: 100%;
+  min-width: 0;
+}
+.gw-staff-former > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+.gw-staff-former > summary::-webkit-details-marker {
+  display: none;
+}
+.gw-staff-former__chev {
+  flex: none;
+  transition: transform 0.15s ease;
+  transform: rotate(-90deg);
+}
+.gw-staff-former[open] .gw-staff-former__chev {
+  transform: rotate(0deg);
+}
+.gw-staff-former > p {
+  margin: 0 0 0.6rem;
 }

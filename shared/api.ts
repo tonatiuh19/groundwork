@@ -1419,6 +1419,8 @@ export interface AdminStaff {
   status: "active" | "inactive" | "suspended";
   last_login_at: string | null;
   created_at: string;
+  /** Never signed in and nothing in the CRM: a super admin may delete them (typed name). */
+  can_delete?: boolean;
 }
 
 export interface AdminDashboard {
@@ -2262,6 +2264,9 @@ export interface MailboxAccessEntry {
   can_send: boolean;
   name?: string;
   email?: string;
+  /** City Pipeline-only staff: they see city threads + folder_ids (and subfolders), reply only. */
+  scoped?: boolean;
+  folder_ids?: number[];
 }
 export interface Mailbox {
   id: number;
@@ -2291,6 +2296,8 @@ export interface MailStatus {
   oauth_enabled: boolean;
   has_own_mailbox: boolean;
   can_manage: boolean;
+  /** City Pipeline-only staff: city threads + shared folders, reply only (no compose, organize, archive). */
+  scoped?: boolean;
   allowed_domains: string[];
   mailboxes: Mailbox[];
 }

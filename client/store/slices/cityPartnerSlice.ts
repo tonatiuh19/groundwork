@@ -10,7 +10,7 @@ import type {
   CityPartnerListItem,
   CityPartnerOnboarding,
   CityPartnerOverview,
-  CityPipelineCity, CityAppointmentRow } from "@shared/api";
+  CityPipelineCity, CityAppointmentRow, MailThread } from "@shared/api";
 import { put as putBlob } from "@vercel/blob/client";
 import { api } from "@/lib/api";
 import { createApiThunk } from "@/lib/portalThunk";
@@ -89,6 +89,8 @@ export const uploadCityDocument = createApiThunk<
   return (await api.post(`/admin/city-pipeline/${id}/documents`, { ...meta, pathname: grant.pathname, file_name: file.name })).data;
 });
 export const deleteCityDocument = createApiThunk<CityDetail, { id: number; docId: number }>("cityPartner/deleteDoc", "admin", async ({ id, docId }) => (await api.delete(`/admin/city-pipeline/${id}/documents/${docId}`)).data);
+/** City page → Emails: threads with this city's contacts in the mailboxes I can open. */
+export const fetchCityEmails = createApiThunk<{ threads: MailThread[]; has_contacts: boolean }, number>("cityPartner/cityEmails", "admin", async (cityId) => (await api.get(`/admin/city-pipeline/${cityId}/emails`)).data);
 export const fetchCityAppointments = createApiThunk<{ items: CityAppointmentRow[] }, number>("cityPartner/cityAppointments", "admin", async (cityId) => (await api.get(`/admin/city-pipeline/${cityId}/appointments`)).data);
 export const fetchCityMeetings = createApiThunk<{ items: CityMeeting[] }, number | void>("cityPartner/meetings", "city", async (cityId) => (await api.get("/city/meetings", { params: cityId ? { city_id: cityId } : {} })).data);
 export const bookCityMeeting = createApiThunk<{ item: CityMeeting; conflicts: number }, Record<string, unknown>>("cityPartner/bookMeeting", "city", async (body) => (await api.post("/city/meetings", body)).data);
@@ -117,10 +119,12 @@ type State = {
   pendingRequests: number;
   meetings: CityMeeting[];
   cityAppointments: CityAppointmentRow[];
+  cityEmails: { threads: MailThread[]; has_contacts: boolean; loading: boolean } | null;
+  cityEmailsFor: number | null;
   staff: { id: number; name: string }[];
   suggestedStaffId: number | null;
 };
-const initialState: State = { list: null, detail: null, partners: [], partnersTotal: 0, partner: null, overview: null, onboarding: null, clients: [], fees: [], allFees: [], feesTotal: 0, feeTotals: [], loading: false, saving: false, error: null, invitePreview: null, previewing: false, myRequests: [], requests: [], pendingRequests: 0, meetings: [], cityAppointments: [], staff: [], suggestedStaffId: null };
+const initialState: State = { list: null, detail: null, partners: [], partnersTotal: 0, partner: null, overview: null, onboarding: null, clients: [], fees: [], allFees: [], feesTotal: 0, feeTotals: [], loading: false, saving: false, error: null, invitePreview: null, previewing: false, myRequests: [], requests: [], pendingRequests: 0, meetings: [], cityAppointments: [], cityEmails: null, cityEmailsFor: null, staff: [], suggestedStaffId: null };
 
 const reads = [fetchAllCityFees, fetchCityList, fetchCityDetail, fetchCityPartners, fetchCityPartner, fetchCityOverview, fetchCityOnboarding, fetchCityClients, fetchCityFees] as const;
 const writes = [uploadCityDocument, deleteCityDocument, updateCity, addCityActivity, deleteCityActivity, addPipelineCity, saveCityIntel, verifyCityIntel, addCityContact, deleteCityContact, createCityPartner, updateCityPartner, resendCityPartnerInvite, countersignCityAgreement, voidCityAgreement, reviewCityW9, updateCityFee, setProjectFundsReceived, signCityAgreement, submitCityW9, updateCityProfile, deleteCityPartner, requestCity, approveCityRequest, declineCityRequest, bookCityMeeting, cancelCityMeeting] as const;
@@ -184,6 +188,17 @@ const slice = createSlice({
       })
       .addCase(fetchCityAppointments.fulfilled, (s, a) => {
         s.cityAppointments = a.payload.items;
+      })
+      .addCase(fetchCityEmails.pending, (s, a) => {
+        // A different city's list never shows while this one loads.
+        s.cityEmails = { threads: s.cityEmails && s.cityEmailsFor === a.meta.arg ? s.cityEmails.threads : [], has_contacts: true, loading: true };
+        s.cityEmailsFor = a.meta.arg;
+      })
+      .addCase(fetchCityEmails.fulfilled, (s, a) => {
+        if (s.cityEmailsFor === a.meta.arg) s.cityEmails = { ...a.payload, loading: false };
+      })
+      .addCase(fetchCityEmails.rejected, (s, a) => {
+        if (s.cityEmailsFor === a.meta.arg) s.cityEmails = { threads: [], has_contacts: true, loading: false };
       })
       .addCase(fetchAllCityFees.fulfilled, (s, a) => {
         s.allFees = a.payload.items;
